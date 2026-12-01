@@ -204,6 +204,8 @@
   "xmem": "xmem",
   "A job is already running.": "Ya hay una tarea en curso.",
   "Add setting": "Agregar variable",
+  "Check for GE-Proton updates": "Buscar actualizaciones de GE-Proton",
+  "Unknown Proton": "Proton desconocido",
   "All required tools are available.": "Todas las herramientas necesarias están disponibles.",
   "Automatic": "Automático",
   "Back to Home": "Volver al inicio",

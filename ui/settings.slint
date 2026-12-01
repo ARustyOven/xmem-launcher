@@ -100,10 +100,14 @@ component SettingControl inherits Rectangle {
     in property <int> index;
     width: 220px;
     background: transparent;
-    if setting-data.kind == "bool": Toggle {
-        checked: setting-data.value == "1" || setting-data.value == "on";
-        label: setting-data.label;
-        toggled(value) => { SettingsView.edit-setting(setting-data.key, value ? "1" : "0"); }
+    if setting-data.kind == "bool": HorizontalLayout {
+        width: 220px;
+        Rectangle { horizontal-stretch: 1; }
+        Toggle {
+            checked: setting-data.value == "1" || setting-data.value == "on";
+            label: setting-data.label;
+            toggled(value) => { SettingsView.edit-setting(setting-data.key, value ? "1" : "0"); }
+        }
     }
     if setting-data.kind == "choice": Select {
         width: 220px; model: setting-data.options; current-value: setting-data.value;
@@ -130,24 +134,26 @@ component SettingControl inherits Rectangle {
 }
 
 component ProtonCard inherits Rectangle {
-    in property <length> list-height: 480px;
+    in property <length> list-height: 350px;
     background: transparent;
     Card {
         horizontal-stretch: 1;
         VerticalLayout {
-            RadioRow {
-                height: 68px; vertical-stretch: 0;
-                checked: SettingsView.proton-choice == "latest"; title: "Latest GE-Proton";
-                detail: SettingsView.proton-status; pill: "Recommended";
-                selected => { SettingsView.proton-select("latest"); }
-            }
-            Rectangle { height: 1px; background: Ink.line; }
             ScrollView {
                 height: root.list-height;
                 VerticalLayout {
                     spacing: 0px;
+                    RadioRow {
+                        horizontal-stretch: 1; height: root.width < 400px ? 92px : 68px; vertical-stretch: 0;
+                        checked: SettingsView.proton-choice == "latest"; title: "Latest GE-Proton";
+                        detail: SettingsView.proton-status; pill: "Recommended";
+                        selected => { SettingsView.proton-select("latest"); }
+                    }
+                    Rectangle { height: 1px; background: Ink.line; }
                     for proton[index] in SettingsView.protons: Rectangle {
-                        horizontal-stretch: 1; height: proton.warning == "" ? 70px : 96px; vertical-stretch: 0;
+                        horizontal-stretch: 1;
+                        height: proton.warning == "" ? (root.width < 400px ? 92px : 70px) : (root.width < 400px ? 128px : 96px);
+                        vertical-stretch: 0;
                         RadioRow {
                             width: parent.width; height: parent.height; vertical-stretch: 0; checked: SettingsView.proton-choice == proton.path;
                             title: proton.label; detail: proton.detail; warn-detail: proton.warning;
@@ -155,7 +161,8 @@ component ProtonCard inherits Rectangle {
                         }
                         if index < SettingsView.protons.length - 1: Rectangle { x: 18px; y: parent.height - 1px; width: parent.width - 36px; height: 1px; background: Ink.line; }
                     }
-                    RadioRow { title: "Another folder…"; detail: "Any Proton with files/bin/wine"; selected => { SettingsView.proton-browse(); } }
+                    Rectangle { height: 1px; background: Ink.line; }
+                    RadioRow { horizontal-stretch: 1; height: root.width < 400px ? 92px : 70px; vertical-stretch: 0; title: "Another folder…"; detail: "Any Proton with files/bin/wine"; selected => { SettingsView.proton-browse(); } }
                 }
             }
         }
@@ -165,15 +172,15 @@ component ProtonCard inherits Rectangle {
 component SourceCard inherits VerticalLayout {
     spacing: 12px;
     Card {
-        horizontal-stretch: 1; vertical-stretch: 0; height: 452px;
+        horizontal-stretch: 1; vertical-stretch: 0; height: parent.width < 400px ? 420px : 440px;
         VerticalLayout {
-            x: 0px; padding: 18px; spacing: 14px; vertical-stretch: 0; height: 452px;
+            x: 0px; padding: 18px; padding-bottom: 28px; spacing: parent.width < 400px ? 10px : 14px; vertical-stretch: 0; height: parent.width < 400px ? 420px : 440px;
             VerticalLayout { height: 68px; vertical-stretch: 0; spacing: 6px; Text { height: 18px; vertical-stretch: 0; text: Locale.t("Repository"); color: Ink.text; font-size: 14px; font-weight: 600; } TextField { horizontal-stretch: 1; vertical-stretch: 0; text: SettingsView.repository; label: "Repository"; placeholder: "https://…"; edited(value) => { SettingsView.repository = value; SettingsView.source-edited = value != SettingsView.saved-repository || SettingsView.branch != SettingsView.saved-branch; } } }
             VerticalLayout { height: 68px; vertical-stretch: 0; spacing: 6px; Text { height: 18px; vertical-stretch: 0; text: Locale.t("Branch"); color: Ink.text; font-size: 14px; font-weight: 600; } TextField { horizontal-stretch: 1; vertical-stretch: 0; text: SettingsView.branch; label: "Branch"; placeholder: "main"; edited(value) => { SettingsView.branch = value; SettingsView.source-edited = SettingsView.repository != SettingsView.saved-repository || value != SettingsView.saved-branch; } } }
             Kicker { height: 18px; vertical-stretch: 0; text: Locale.t("Build source"); }
             RadioRow { height: 72px; vertical-stretch: 0; checked: !SettingsView.pin-enabled; title: "Follow the branch"; detail: "Use the newest commit on this branch"; selected => { SettingsView.pin-change(false, SettingsView.pin); } }
             RadioRow { height: 72px; vertical-stretch: 0; checked: SettingsView.pin-enabled; title: "Pin a commit"; detail: "Choose a commit from the branch history"; selected => { SettingsView.pin-change(true, SettingsView.pin); } }
-            Select { x: 30px; width: parent.width - 30px; vertical-stretch: 0; enabled: SettingsView.pin-enabled && SettingsView.history.length > 0; model: SettingsView.history; current-value: SettingsView.pin == "" && SettingsView.history.length > 0 ? SettingsView.history[0] : SettingsView.pin; selected(value) => { SettingsView.pin-change(true, value); } }
+            Select { horizontal-stretch: 1; vertical-stretch: 0; enabled: SettingsView.pin-enabled && SettingsView.history.length > 0; model: SettingsView.history; current-value: SettingsView.pin == "" && SettingsView.history.length > 0 ? SettingsView.history[0] : SettingsView.pin; selected(value) => { SettingsView.pin-change(true, value); } }
         }
     }
     if SettingsView.source-edited: Action { label: "Save source"; kind: ActionKind.secondary; activate => { SettingsView.source-save(SettingsView.repository, SettingsView.branch); } }
@@ -182,15 +189,15 @@ component SourceCard inherits VerticalLayout {
 component ProtonColumn inherits VerticalLayout {
     spacing: 14px;
     VerticalLayout { vertical-stretch: 0; spacing: 4px; Heading { text: Locale.t("Proton"); font-size: 30px; height: 36px; vertical-stretch: 0; } Body { text: Locale.t("Choose GE-Proton 11-15 or newer for the required wineserver fixes."); height: 40px; vertical-stretch: 0; } }
-    ProtonCard { horizontal-stretch: 1; vertical-stretch: 0; list-height: 440px; }
-    HorizontalLayout { vertical-stretch: 0; spacing: 10px; Action { label: "Check for a newer GE-Proton"; activate => { SettingsView.proton-check(); } } if SettingsView.download-available: Action { label: "Download"; kind: ActionKind.primary; activate => { SettingsView.proton-install(); } } }
+    ProtonCard { horizontal-stretch: 1; vertical-stretch: 0; list-height: parent.width < 400px ? 314px : 333px; }
+    HorizontalLayout { vertical-stretch: 0; spacing: 10px; Action { label: "Check for GE-Proton updates"; activate => { SettingsView.proton-check(); } } if SettingsView.download-available: Action { label: "Download"; kind: ActionKind.primary; activate => { SettingsView.proton-install(); } } }
     if SettingsView.download-progress > 0: Text { text: "" + SettingsView.download-progress + "%"; color: Ink.muted; vertical-stretch: 0; }
     if SettingsView.update-status != "": Body { text: SettingsView.update-status; vertical-stretch: 0; }
 }
 
 component SourceColumn inherits VerticalLayout {
     spacing: 14px;
-    VerticalLayout { vertical-stretch: 0; spacing: 4px; Heading { text: Locale.t("Source"); font-size: 30px; height: 36px; vertical-stretch: 0; } Body { text: Locale.t("One build, shared by every profile."); height: 20px; vertical-stretch: 0; } }
+    VerticalLayout { vertical-stretch: 0; spacing: 4px; Heading { text: Locale.t("Source"); font-size: 30px; height: 36px; vertical-stretch: 0; } Body { text: Locale.t("One build, shared by every profile."); height: parent.width < 400px ? 40px : 20px; vertical-stretch: 0; } }
     SourceCard { horizontal-stretch: 1; vertical-stretch: 0; }
 }
 
@@ -245,11 +252,8 @@ export component SettingsPage inherits Rectangle {
                 Card {
                     horizontal-stretch: 1; vertical-stretch: 0;
                     VerticalLayout {
-                        CardRow { vertical-stretch: 0; title: "Launcher channel"; help: SettingsView.nightly ? "Nightly builds" : "Stable releases"; divider: true;
-                            VerticalLayout { width: 220px; spacing: 4px;
-                                RadioRow { min-height: 52px; checked: !SettingsView.nightly; title: "Stable"; detail: "Recommended releases"; selected => { SettingsView.channel-change(false); } }
-                                RadioRow { min-height: 52px; checked: SettingsView.nightly; title: "Nightly"; detail: "Development builds"; selected => { SettingsView.channel-change(true); } }
-                            }
+                        CardRow { vertical-stretch: 0; title: "Launcher channel"; help: SettingsView.nightly ? "Development builds for testing new changes." : "Recommended releases with stable updates."; divider: true;
+                            Select { width: 220px; model: [Locale.t("Stable"), Locale.t("Nightly")]; current-value: SettingsView.nightly ? Locale.t("Nightly") : Locale.t("Stable"); selected(value) => { SettingsView.channel-change(value == Locale.t("Nightly")); } }
                         }
                         CardRow { vertical-stretch: 0; title: "Check for updates on startup"; help: "Check when the launcher opens."; divider: true;
                             Toggle { checked: SettingsView.check-on-start; label: "Check for updates on startup"; toggled(value) => { SettingsView.check-on-start-change(value); } }
@@ -279,7 +283,11 @@ export component SettingsPage inherits Rectangle {
                     ProtonColumn { width: 480px; vertical-stretch: 0; }
                     SourceColumn { horizontal-stretch: 1; vertical-stretch: 0; }
                 }
-                if parent.width <= 800px: VerticalLayout { spacing: 24px; vertical-stretch: 0;
+                if parent.width > 600px && parent.width <= 800px: HorizontalLayout { spacing: 16px; vertical-stretch: 0;
+                    ProtonColumn { width: 360px; vertical-stretch: 0; }
+                    SourceColumn { horizontal-stretch: 1; vertical-stretch: 0; }
+                }
+                if parent.width <= 600px: VerticalLayout { spacing: 24px; vertical-stretch: 0;
                     ProtonColumn { horizontal-stretch: 1; vertical-stretch: 0; }
                     SourceColumn { horizontal-stretch: 1; vertical-stretch: 0; }
                 }
@@ -294,16 +302,21 @@ export component SettingsPage inherits Rectangle {
                     Card {
                         horizontal-stretch: 1; vertical-stretch: 0;
                         VerticalLayout {
+                            x: 0px; width: parent.width;
+                            padding-top: SettingsView.section == "Advanced" ? 8px : 0px;
+                            padding-bottom: SettingsView.section == "Advanced" ? 8px : 0px;
                             for row[index] in SettingsView.rows: Rectangle {
+                                horizontal-stretch: 1;
                                 height: SettingsView.section == "Advanced" && SettingsView.advanced-error-index == index ? 96px : row.note != "" ? 92px : 76px;
                                 vertical-stretch: 0; background: transparent;
                                 if SettingsView.section == "Advanced": VerticalLayout {
+                                    width: parent.width;
                                     height: SettingsView.advanced-error-index == index ? 96px : 76px;
                                     HorizontalLayout {
-                                        padding-left: 22px; padding-right: 22px; spacing: 8px; height: 76px;
-                                        TextField { horizontal-stretch: 1; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
-                                        TextField { horizontal-stretch: 1; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
-                                        IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } }
+                                        width: parent.width; padding-left: 22px; padding-right: 22px; spacing: 8px; height: 76px; alignment: center;
+                                        TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
+                                        TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
+                                        Rectangle { width: 180px; height: 44px; background: transparent; IconButton { x: 144px; y: 4px; label: "Remove"; activate => { SettingsView.advanced-remove(index); } } }
                                     }
                                     if SettingsView.advanced-error-index == index: HorizontalLayout { vertical-stretch: 0; spacing: 0px; Rectangle { width: 22px; } Text { horizontal-stretch: 1; height: 18px; text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; vertical-stretch: 0; } Rectangle { width: 22px; } }
                                     if index < SettingsView.rows.length - 1: Rectangle { x: 22px; height: 1px; width: parent.width - 44px; background: Ink.line; }
@@ -314,12 +327,18 @@ export component SettingsPage inherits Rectangle {
                                     SettingControl { setting-data: row; index: index; }
                                 }
                             }
+                            if SettingsView.section == "Advanced": Rectangle {
+                                width: parent.width; height: 76px; vertical-stretch: 0; background: transparent;
+                                Rectangle { x: 22px; y: 0px; width: parent.width - 44px; height: 1px; background: Ink.line; }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    padding-left: 22px; padding-right: 22px; spacing: 8px;
+                                    TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
+                                    TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
+                            Action { width: 180px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                                }
+                            }
                         }
-                    }
-                    if SettingsView.section == "Advanced": HorizontalLayout {
-                        TextField { width: 220px; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
-                        TextField { width: 220px; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
-                        Action { width: 180px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
                     }
                     if SettingsView.section == "Advanced" && SettingsView.advanced-error-index == -1: Text { text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; }
                     if SettingsView.section != "Advanced": HorizontalLayout { horizontal-stretch: 1; TextLink { width: 260px; horizontal-stretch: 0; label: "Reset this page to upstream defaults"; activate => { SettingsView.reset-page(); } } Rectangle { horizontal-stretch: 1; } }

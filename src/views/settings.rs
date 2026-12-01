@@ -150,9 +150,19 @@ fn proton_row(install: &crate::proton::ProtonInstall) -> ProtonRow {
             |version| crate::i18n::tf("{version} · Steam", &[("version", &version.name())]),
         ),
     };
+    let label = if install.name.trim().is_empty() {
+        install
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| crate::i18n::t("Unknown Proton"))
+    } else {
+        install.name.clone()
+    };
     ProtonRow {
         path: install.path.to_string_lossy().into_owned().into(),
-        label: install.name.clone().into(),
+        label: label.into(),
         detail: detail.into(),
         warning: if install.warns() {
             crate::i18n::t(
@@ -163,6 +173,10 @@ fn proton_row(install: &crate::proton::ProtonInstall) -> ProtonRow {
             "".into()
         },
     }
+}
+
+fn proton_rows(installs: &[crate::proton::ProtonInstall]) -> Vec<ProtonRow> {
+    installs.iter().map(proton_row).collect()
 }
 
 fn set_rows(window: &AppWindow, ctx: &AppContext) {
@@ -440,7 +454,12 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let pin_ctx = ctx.clone();
     view.on_pin_change(move |enabled, sha| {
         pin_ctx.prefs.borrow_mut().pin = if enabled && !sha.is_empty() {
-            Some(sha.to_string())
+            Some(
+                sha.split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+            )
         } else {
             None
         };
@@ -712,7 +731,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_repository(prefs.upstream.url.clone().into());
     view.set_branch(prefs.upstream.branch.clone().into());
     view.set_pin_enabled(prefs.pin.is_some());
-    view.set_pin(prefs.pin.clone().unwrap_or_default().into());
+    let pinned_sha = prefs.pin.clone().unwrap_or_default();
     view.set_nightly(prefs.channel == Channel::Nightly);
     view.set_check_on_start(prefs.check_on_start);
     view.set_language(prefs.language.clone().unwrap_or_default().into());
@@ -755,10 +774,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let detected: Vec<ProtonRow> = crate::proton::detect(&ctx.paths, &home)
-        .into_iter()
-        .map(|p| proton_row(&p))
-        .collect();
+    let detected = proton_rows(&crate::proton::detect(&ctx.paths, &home));
     view.set_protons(ModelRc::new(VecModel::from(detected)));
     // The history is intentionally read on the UI thread as required by the screen contract.
     let prefs = ctx.prefs.borrow();
@@ -766,12 +782,23 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         paths: &ctx.paths,
         upstream: &prefs.upstream,
     };
-    let history: Vec<slint::SharedString> = source
-        .history(30)
-        .unwrap_or_default()
+    let commits = source.history(30).unwrap_or_default();
+    let selected_pin = commits
+        .iter()
+        .find(|commit| commit.sha.starts_with(&pinned_sha))
+        .map(|commit| {
+            format!(
+                "{} {}",
+                &commit.sha[..commit.sha.len().min(7)],
+                commit.title
+            )
+        })
+        .unwrap_or(pinned_sha);
+    let history: Vec<slint::SharedString> = commits
         .into_iter()
-        .map(|c| c.sha.into())
+        .map(|c| format!("{} {}", &c.sha[..c.sha.len().min(7)], c.title).into())
         .collect();
+    view.set_pin(selected_pin.into());
     view.set_history(ModelRc::new(VecModel::from(history)));
     drop(prefs);
     set_rows(window, ctx);
@@ -877,5 +904,39 @@ mod tests {
         let old_row = proton_row(&old);
         assert_eq!(old_row.detail, "Steam compatibility tool");
         assert!(old_row.warning.contains("GE-Proton11-15"));
+    }
+
+    #[test]
+    fn every_detected_proton_row_has_a_title() {
+        let detected = [
+            crate::proton::ProtonInstall {
+                name: "GE-Proton11-15".into(),
+                path: std::path::PathBuf::from("/managed/GE-Proton11-15"),
+                origin: crate::proton::ProtonOrigin::Managed,
+                ge: Some(crate::proton::GeVersion {
+                    major: 11,
+                    minor: 15,
+                }),
+            },
+            crate::proton::ProtonInstall {
+                name: "Proton Experimental".into(),
+                path: std::path::PathBuf::from("/steam/Proton - Experimental"),
+                origin: crate::proton::ProtonOrigin::SteamApp,
+                ge: None,
+            },
+            crate::proton::ProtonInstall {
+                name: "".into(),
+                path: std::path::PathBuf::from("/compat/Proton-GE Latest"),
+                origin: crate::proton::ProtonOrigin::CompatTool,
+                ge: Some(crate::proton::GeVersion {
+                    major: 11,
+                    minor: 15,
+                }),
+            },
+        ];
+        let rows = proton_rows(&detected);
+        assert_eq!(rows.len(), detected.len());
+        assert!(rows.iter().all(|row| !row.label.trim().is_empty()));
+        assert_eq!(rows[2].label, "Proton-GE Latest");
     }
 }
