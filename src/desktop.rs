@@ -154,7 +154,15 @@ mod tests {
         let one = lock(&p).unwrap().unwrap();
         assert!(lock(&p).unwrap().is_none());
         drop(one);
-        assert!(lock(&p).unwrap().is_some());
+        // Another test's fork can hold a copy of the descriptor until its child execs (files are close-on-exec),
+        // so the lock may take a moment to come free.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut again = lock(&p).unwrap();
+        while again.is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            again = lock(&p).unwrap();
+        }
+        assert!(again.is_some());
     }
 
     #[test]
