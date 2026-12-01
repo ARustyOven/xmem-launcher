@@ -1,10 +1,442 @@
-//! The progress page (ui/launch.slint, LaunchView) for builds, shader preparation and game starts. Owned by wave task 2B.
+//! Progress page and event reducer for build, shader and play jobs.
 use std::rc::Rc;
 
-use launcher_ui::AppWindow;
+use launcher_ui::{AppWindow, LaunchView, Page, ProgressStep, Shell};
+use slint::ComponentHandle;
 
 use crate::app::AppContext;
+use crate::builder::Step;
+use crate::events::{Event, JobKind, Outcome};
+use crate::jobs::JobId;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProgressKind {
+    Build,
+    Shaders,
+    Play,
+}
+
+#[derive(Debug, Clone)]
+struct StepState {
+    step: Step,
+    state: i32,
+    done: u64,
+    total: u64,
+}
+
+/// Plain Rust model so event ordering and progress calculations can be tested without Slint.
+#[derive(Debug, Clone, Default)]
+pub struct ProgressModel {
+    job: Option<JobId>,
+    kind: Option<ProgressKind>,
+    steps: Vec<StepState>,
+    output: Vec<String>,
+    pub title: String,
+    pub subline: String,
+    pub error: String,
+    pub running: bool,
+    pub failed: bool,
+    pub progress: f32,
+}
+impl ProgressModel {
+    pub fn apply(&mut self, event: &Event) {
+        match event {
+            Event::Started { job, kind } => {
+                let kind = match kind {
+                    JobKind::Build => ProgressKind::Build,
+                    JobKind::Shaders => ProgressKind::Shaders,
+                    JobKind::Play => ProgressKind::Play,
+                    _ => return,
+                };
+                self.job = Some(*job);
+                self.kind = Some(kind);
+                self.running = true;
+                self.failed = false;
+                self.error.clear();
+                self.output.clear();
+                self.title = match kind {
+                    ProgressKind::Build => "Building".into(),
+                    ProgressKind::Shaders => "Preparing shaders".into(),
+                    ProgressKind::Play => "Starting the game".into(),
+                };
+                self.subline = match kind {
+                    ProgressKind::Build => {
+                        "The current build remains available until this one is complete.".into()
+                    }
+                    ProgressKind::Shaders => {
+                        "Shader preparation can take several minutes and resumes if stopped.".into()
+                    }
+                    ProgressKind::Play => "The game is starting with your active profile.".into(),
+                };
+                self.steps = match kind {
+                    ProgressKind::Build => [
+                        Step::Prerequisites,
+                        Step::Source,
+                        Step::Sdk,
+                        Step::Dlls,
+                        Step::Mesa,
+                        Step::Vkd3d,
+                        Step::Prefix,
+                        Step::Victory,
+                        Step::Shaders,
+                    ]
+                    .into_iter()
+                    .map(|step| StepState {
+                        step,
+                        state: 0,
+                        done: 0,
+                        total: 0,
+                    })
+                    .collect(),
+                    ProgressKind::Shaders => vec![Step::Shaders]
+                        .into_iter()
+                        .map(|step| StepState {
+                            step,
+                            state: 0,
+                            done: 0,
+                            total: 0,
+                        })
+                        .collect(),
+                    ProgressKind::Play => vec![Step::Shaders, Step::Play]
+                        .into_iter()
+                        .map(|step| StepState {
+                            step,
+                            state: 0,
+                            done: 0,
+                            total: 0,
+                        })
+                        .collect(),
+                };
+                self.steps.push(StepState {
+                    step: Step::Play,
+                    state: 0,
+                    done: 0,
+                    total: 0,
+                });
+                if kind == ProgressKind::Build {
+                    self.steps.pop();
+                }
+                self.progress = 0.0;
+            }
+            Event::Step { job, step } if self.job == Some(*job) => {
+                if *step == Step::Fsr4 && !self.steps.iter().any(|s| s.step == Step::Fsr4) {
+                    let index = self
+                        .steps
+                        .iter()
+                        .position(|s| s.step == Step::Shaders)
+                        .unwrap_or(self.steps.len());
+                    self.steps.insert(
+                        index,
+                        StepState {
+                            step: Step::Fsr4,
+                            state: 0,
+                            done: 0,
+                            total: 0,
+                        },
+                    );
+                }
+                if *step == Step::Prerequisites
+                    && let Some(source) = self
+                        .steps
+                        .iter_mut()
+                        .find(|s| s.step == Step::Source && s.state == 1)
+                {
+                    source.state = 2;
+                }
+                if let Some(index) = self.steps.iter().position(|s| s.step == *step) {
+                    for previous in self.steps.iter_mut().take(index) {
+                        previous.state = 2;
+                    }
+                    for pending in self.steps.iter_mut().skip(index + 1) {
+                        if pending.state == 1 {
+                            pending.state = 0;
+                        }
+                    }
+                    self.steps[index].state = 1;
+                    self.title = match step {
+                        Step::Mesa => "Building Mesa".into(),
+                        Step::Vkd3d => "Building vkd3d-proton".into(),
+                        Step::Sdk => "Building Windows SDK".into(),
+                        Step::Dlls => "Building DXC, DXVK and d3dcompiler".into(),
+                        Step::Prefix => "Preparing Proton prefix".into(),
+                        Step::Victory => "Building VIctory".into(),
+                        Step::Fsr4 => "Building FSR 4".into(),
+                        Step::Prerequisites => "Checking build tools".into(),
+                        Step::Source => "Updating source".into(),
+                        Step::Shaders => "Preparing shaders".into(),
+                        Step::Play => "Starting the game".into(),
+                        Step::Wineserver => "Building wineserver".into(),
+                    };
+                }
+            }
+            Event::Progress { job, done, total } if self.job == Some(*job) => {
+                if let Some(active) = self.steps.iter_mut().find(|s| s.state == 1) {
+                    active.done = *done;
+                    active.total = *total;
+                }
+            }
+            Event::Line { job, text } if self.job == Some(*job) => {
+                self.output.push(text.clone());
+                if self.output.len() > 200 {
+                    self.output.remove(0);
+                }
+            }
+            Event::Finished { job, outcome } if self.job == Some(*job) => {
+                self.running = false;
+                match outcome {
+                    Outcome::Done => {
+                        for s in &mut self.steps {
+                            if s.state == 1 {
+                                s.state = 2;
+                            }
+                        }
+                    }
+                    Outcome::Cancelled => self.error = "Cancelled".into(),
+                    Outcome::Failed { message, tail } => {
+                        self.failed = true;
+                        self.error = message.clone();
+                        self.output.extend(tail.iter().cloned());
+                        if self.output.len() > 200 {
+                            self.output.drain(..self.output.len() - 200);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        let n = self.steps.len().max(1) as f32;
+        let completed = self.steps.iter().filter(|s| s.state == 2).count() as f32;
+        let active = self
+            .steps
+            .iter()
+            .find(|s| s.state == 1)
+            .map(|s| {
+                if s.total == 0 {
+                    0.0
+                } else {
+                    (s.done as f32 / s.total as f32).clamp(0.0, 1.0)
+                }
+            })
+            .unwrap_or(0.0);
+        self.progress = ((completed + active) / n).clamp(0.0, 1.0);
+    }
+
+    fn rows(&self) -> Vec<ProgressStep> {
+        self.steps
+            .iter()
+            .map(|s| ProgressStep {
+                label: match s.step {
+                    Step::Prerequisites => "Build tools",
+                    Step::Source => "Source",
+                    Step::Sdk => "Windows SDK",
+                    Step::Dlls => "DXC, DXVK, d3dcompiler",
+                    Step::Mesa => "Mesa (RADV)",
+                    Step::Vkd3d => "vkd3d-proton",
+                    Step::Prefix => "Proton prefix",
+                    Step::Victory => "VIctory",
+                    Step::Fsr4 => "FSR 4",
+                    Step::Shaders => "Shaders",
+                    Step::Play => "Start game",
+                    Step::Wineserver => "Wineserver",
+                }
+                .into(),
+                state: s.state,
+                done: s.done as i32,
+                total: s.total as i32,
+                note: if s.step == Step::Shaders && self.kind == Some(ProgressKind::Build) {
+                    "on first Play".into()
+                } else {
+                    String::new().into()
+                },
+            })
+            .collect()
+    }
+    fn output(&self) -> String {
+        self.output.join("\n")
+    }
+}
+
+fn render(window: &AppWindow, model: &ProgressModel) {
+    let ui = window.global::<LaunchView>();
+    ui.set_title(model.title.clone().into());
+    ui.set_subline(model.subline.clone().into());
+    ui.set_error(model.error.clone().into());
+    ui.set_running(model.running);
+    ui.set_failed(model.failed);
+    ui.set_progress(model.progress);
+    ui.set_steps(slint::ModelRc::new(slint::VecModel::from(model.rows())));
+    ui.set_output(model.output().into());
+}
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
-    let _ = (window, ctx);
+    let model = Rc::new(std::cell::RefCell::new(ProgressModel::default()));
+    render(window, &model.borrow());
+    let jobs = ctx.jobs.clone();
+    window.global::<LaunchView>().on_stop(move || {
+        if let Some((id, kind)) = jobs.running().last().copied()
+            && matches!(kind, JobKind::Build | JobKind::Shaders | JobKind::Play)
+        {
+            jobs.cancel(id);
+        }
+    });
+    let weak = window.as_weak();
+    window.global::<LaunchView>().on_back_home(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Shell>().set_page(Page::Home);
+        }
+    });
+    let weak = window.as_weak();
+    let current = model.clone();
+    crate::ui_events::subscribe(move |event| {
+        let relevant = match event {
+            Event::Started { kind, .. } => {
+                matches!(kind, JobKind::Build | JobKind::Shaders | JobKind::Play)
+            }
+            Event::Step { .. }
+            | Event::Progress { .. }
+            | Event::Line { .. }
+            | Event::Finished { .. } => true,
+            _ => false,
+        };
+        if !relevant {
+            return;
+        }
+        let matching_finished = match event {
+            Event::Finished { job, .. } => current.borrow().job == Some(*job),
+            _ => false,
+        };
+        current.borrow_mut().apply(event);
+        if let Some(w) = weak.upgrade() {
+            render(&w, &current.borrow());
+            if matching_finished && let Event::Finished { outcome, .. } = event {
+                match outcome {
+                    Outcome::Done | Outcome::Cancelled => w.global::<Shell>().set_page(Page::Home),
+                    Outcome::Failed { .. } => w.global::<Shell>().set_page(Page::Launch),
+                }
+            }
+        }
+    });
+}
+
+pub fn relative_time(unix: i64, now: i64) -> String {
+    let seconds = now.saturating_sub(unix).max(0);
+    if seconds < 60 {
+        "just now".into()
+    } else if seconds < 3600 {
+        format!("{} minutes ago", seconds / 60)
+    } else if seconds < 86_400 {
+        format!(
+            "{} hour{} ago",
+            seconds / 3600,
+            if seconds / 3600 == 1 { "" } else { "s" }
+        )
+    } else if seconds < 2_592_000 {
+        format!("{} days ago", seconds / 86_400)
+    } else {
+        format!("{} months ago", seconds / 2_592_000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn start(kind: JobKind) -> Event {
+        Event::Started {
+            job: JobId(1),
+            kind,
+        }
+    }
+    #[test]
+    fn build_progress_tracks_steps_fraction_output_and_completion() {
+        let mut m = ProgressModel::default();
+        m.apply(&start(JobKind::Build));
+        assert!(m.running);
+        assert_eq!(m.steps.len(), 9);
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Prerequisites,
+        });
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Source,
+        });
+        assert_eq!(m.steps[0].state, 2);
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Sdk,
+        });
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Dlls,
+        });
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Mesa,
+        });
+        m.apply(&Event::Progress {
+            job: JobId(1),
+            done: 3,
+            total: 4,
+        });
+        assert_eq!(m.steps[4].state, 1);
+        assert!((m.progress - 4.75 / 9.0).abs() < 0.001);
+        for i in 0..205 {
+            m.apply(&Event::Line {
+                job: JobId(1),
+                text: i.to_string(),
+            });
+        }
+        assert_eq!(m.output.len(), 200);
+        assert_eq!(m.output.first().unwrap(), "5");
+        m.apply(&Event::Finished {
+            job: JobId(1),
+            outcome: Outcome::Done,
+        });
+        assert!(!m.running);
+        assert_eq!(m.steps[4].state, 2);
+    }
+    #[test]
+    fn fsr4_step_is_added_only_when_reported() {
+        let mut m = ProgressModel::default();
+        m.apply(&start(JobKind::Build));
+        assert!(!m.steps.iter().any(|step| step.step == Step::Fsr4));
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Fsr4,
+        });
+        assert_eq!(m.steps.len(), 10);
+        assert_eq!(m.steps[8].step, Step::Fsr4);
+        assert_eq!(m.steps[9].step, Step::Shaders);
+    }
+    #[test]
+    fn shader_play_and_failure_are_reduced_and_stale_jobs_ignored() {
+        let mut m = ProgressModel::default();
+        m.apply(&start(JobKind::Shaders));
+        m.apply(&Event::Step {
+            job: JobId(2),
+            step: Step::Shaders,
+        });
+        assert_eq!(m.steps[0].state, 0);
+        m.apply(&Event::Step {
+            job: JobId(1),
+            step: Step::Shaders,
+        });
+        assert_eq!(m.title, "Preparing shaders");
+        m.apply(&Event::Finished {
+            job: JobId(1),
+            outcome: Outcome::Failed {
+                message: "bad".into(),
+                tail: vec!["last".into()],
+            },
+        });
+        assert!(m.failed);
+        assert_eq!(m.error, "bad");
+        assert!(m.output().contains("last"));
+    }
+    #[test]
+    fn relative_time_uses_readable_units_and_clamps_future_dates() {
+        assert_eq!(relative_time(100, 120), "just now");
+        assert_eq!(relative_time(0, 3600), "1 hour ago");
+        assert_eq!(relative_time(0, 172800), "2 days ago");
+        assert_eq!(relative_time(120, 100), "just now");
+    }
 }
