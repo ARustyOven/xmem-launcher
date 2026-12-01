@@ -181,7 +181,7 @@ export component ProfilesPage inherits Rectangle {
                         padding-top: 12px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; spacing: 4px;
                         Text { text: card == 0 ? Locale.t("Game files") : card == 1 ? Locale.t("Proton") : Locale.t("Prefix and saves"); color: Ink.muted; font-size: 13px; }
                         if card == 0: Mono { text: ProfilesView.game-files; overflow: elide; min-width: 0px; }
-                        if card == 1: Text { text: ProfilesView.proton-name; color: Ink.text; font-size: 15px; overflow: elide; min-width: 0px; }
+                        if card == 1: Text { text: ProfilesView.proton-name; color: Ink.text; font-size: 15px; wrap: word-wrap; max-height: 36px; min-width: 0px; }
                         if card == 2: Text { text: ProfilesView.state-size; color: Ink.text; font-size: 15px; overflow: elide; min-width: 0px; }
                     }
                 }
@@ -208,8 +208,8 @@ export component ProfilesPage inherits Rectangle {
                     Rectangle { height: 1px; background: Ink.line; }
                     HorizontalLayout {
                         padding-left: 20px; padding-right: 20px; padding-top: 8px; padding-bottom: 8px; spacing: 12px;
-                        Text { text: Locale.t("When"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; horizontal-alignment: left; }
-                        Text { text: Locale.t("What"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; horizontal-alignment: left; }
+                        Text { text: Locale.t("When"); color: Ink.muted; font-size: 13px; width: (root.width - 686px) / 2; horizontal-alignment: left; }
+                        Text { text: Locale.t("What"); color: Ink.muted; font-size: 13px; width: (root.width - 686px) / 2; horizontal-alignment: left; vertical-alignment: center; }
                         Text { text: Locale.t("Size"); color: Ink.muted; font-size: 13px; width: 64px; horizontal-alignment: right; }
                         Text { text: ""; accessible-label: Locale.t("Actions"); color: Ink.muted; font-size: 13px; width: 156px; horizontal-alignment: right; }
                     }
@@ -224,16 +224,16 @@ export component ProfilesPage inherits Rectangle {
                                     height: 48px;
                                     padding-left: 20px; padding-right: 20px; spacing: 12px;
                                     VerticalLayout {
-                                        horizontal-stretch: 2; alignment: center; spacing: 2px;
+                                        width: (root.width - 686px) / 2; alignment: center; spacing: 2px;
                                         Text { text: backup.when; color: Ink.text; font-size: 13px; horizontal-alignment: left; overflow: elide; }
                                         Text { text: backup.date; color: Ink.muted; font-size: 12px; horizontal-alignment: left; overflow: elide; }
                                     }
-                                    Text { text: backup.what; color: Ink.text; font-size: 14px; horizontal-stretch: 2; vertical-alignment: center; horizontal-alignment: left; overflow: elide; }
+                                    Text { text: backup.what; color: Ink.text; font-size: 14px; width: (root.width - 686px) / 2; vertical-alignment: center; horizontal-alignment: left; overflow: elide; }
                                     Text { text: backup.size; color: Ink.muted; font-size: 14px; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
                                     HorizontalLayout {
                                         width: 156px; spacing: 8px; alignment: end;
                                         TextLink { label: Locale.t("Restore"); enabled: !ProfilesView.busy; activate => { ProfilesView.request-restore(index); } }
-                                        Text { text: "·"; color: Ink.muted; vertical-alignment: center; }
+                                        Text { text: "·"; color: Ink.muted; width: 8px; height: 32px; vertical-alignment: center; horizontal-alignment: center; }
                                         TextLink { label: Locale.t("Export"); activate => { ProfilesView.export-backup(index); } }
                                     }
                                 }
@@ -282,7 +282,7 @@ export component ProfilesPage inherits Rectangle {
 
 export component ProfileChip inherits Pressable {
     in-out property <bool> open-popup: false;
-    min-width: name.preferred-width + 48px;
+    min-width: min(name.preferred-width, 144px) + 48px;
     height: 40px;
     accessible-role: button;
     accessible-label: Shell.profile-name;
@@ -295,7 +295,7 @@ export component ProfileChip inherits Pressable {
         HorizontalLayout {
             padding-left: 12px; padding-right: 12px; spacing: 8px;
             Rectangle { width: 12px; height: 12px; y: (parent.height - self.height) / 2; border-radius: 6px; background: Shell.profile-colour; }
-            name := Text { text: Shell.profile-name; color: Ink.text; font-size: 15px; vertical-alignment: center; }
+            name := Text { width: parent.width - 44px; text: Shell.profile-name; color: Ink.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
         }
     }
     popup := PopupWindow {

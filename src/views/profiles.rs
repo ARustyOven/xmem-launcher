@@ -129,6 +129,18 @@ fn tree_size(path: &Path) -> u64 {
         .sum()
 }
 
+fn profile_size_message(prefix: &Path, bytes: u64) -> String {
+    if !prefix.exists() {
+        player_message("Not created yet")
+    } else {
+        crate::i18n::fill(
+            &player_message("{size} on disk"),
+            "size",
+            &format_size(bytes),
+        )
+    }
+}
+
 fn slint_profiles(rows: &[ProfileModel]) -> ModelRc<ProfileRow> {
     ModelRc::new(VecModel::from(
         rows.iter()
@@ -222,12 +234,12 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
         .set_state_size(player_message("Calculating…").into());
     std::thread::spawn(move || {
         let profile = paths.profile(&id);
-        if !profile.prefix().exists() && !profile.game_data().exists() {
+        if !profile.prefix().exists() {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
                     window
                         .global::<ProfilesView>()
-                        .set_state_size(player_message("Not created yet").into());
+                        .set_state_size(profile_size_message(&profile.prefix(), 0).into());
                 }
             });
             return;
@@ -235,14 +247,9 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
         let bytes = tree_size(&profile.prefix()).saturating_add(tree_size(&profile.game_data()));
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
-                window.global::<ProfilesView>().set_state_size(
-                    crate::i18n::fill(
-                        &player_message("{size} on disk"),
-                        "size",
-                        &format_size(bytes),
-                    )
-                    .into(),
-                );
+                window
+                    .global::<ProfilesView>()
+                    .set_state_size(profile_size_message(&profile.prefix(), bytes).into());
             }
         });
     });
@@ -730,6 +737,21 @@ mod tests {
         std::fs::write(outside.join("large"), vec![0u8; 4096]).unwrap();
         std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
         assert_eq!(tree_size(&root), 5);
+    }
+
+    #[test]
+    fn missing_prefix_says_not_created_even_when_game_data_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = crate::paths::ProfilePaths {
+            root: temp.path().join("profile"),
+        };
+        std::fs::create_dir_all(paths.game_data()).unwrap();
+        std::fs::write(paths.game_data().join("save.dat"), b"save").unwrap();
+
+        assert_eq!(profile_size_message(&paths.prefix(), 4), "Not created yet");
+
+        std::fs::create_dir_all(paths.prefix()).unwrap();
+        assert_eq!(profile_size_message(&paths.prefix(), 4), "4 B on disk");
     }
 
     #[test]
