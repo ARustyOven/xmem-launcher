@@ -1,5 +1,5 @@
 // Settings screens. English source strings are translated at display time.
-import { Ink, Locale, Pressable, Heading, Body, Action } from "widgets.slint";
+import { Ink, Locale, Pressable, Heading, Body, Action, ActionKind, TextLink } from "widgets.slint";
 import { CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
 import { StoragePanel } from "storage.slint";
 
@@ -28,6 +28,7 @@ export global SettingsView {
     in-out property <[ProtonRow]> protons: [];
     in-out property <string> update-status;
     in-out property <int> download-progress;
+    in-out property <bool> download-available: false;
     in-out property <bool> pin-enabled;
     in-out property <string> pin;
     in-out property <[string]> history: [];
@@ -90,7 +91,7 @@ export component SettingsPage inherits Rectangle {
         }
         ScrollView {
             vertical-stretch: 1;
-            if SettingsView.section == "Storage": StoragePanel { width: parent.width; }
+            if SettingsView.section == "Storage": StoragePanel { width: min(parent.width, 900px); }
             if SettingsView.section == "Steam and desktop": VerticalLayout {
                 padding: 36px; spacing: 18px; alignment: start;
                 Heading { text: Locale.t("Steam and desktop"); }
@@ -125,7 +126,7 @@ export component SettingsPage inherits Rectangle {
                 Action { label: Locale.t("Another folder…"); activate => { SettingsView.proton-browse(); } }
                 Action { label: Locale.t("Check for a newer GE-Proton"); activate => { SettingsView.proton-check(); } }
                 if SettingsView.update-status != "": Body { text: Locale.t(SettingsView.update-status); }
-                Action { label: Locale.t("Download"); activate => { SettingsView.proton-install(); } }
+                if SettingsView.download-available: Action { label: Locale.t("Download"); kind: ActionKind.primary; activate => { SettingsView.proton-install(); } }
                 Rectangle { width: parent.width; height: 8px; background: Ink.well; border-radius: 4px;
                     Rectangle { width: parent.width * min(1.0, max(0.0, SettingsView.download-progress / 100.0)); height: parent.height; background: Ink.accent; border-radius: 4px; }
                 }
@@ -144,23 +145,32 @@ export component SettingsPage inherits Rectangle {
                 padding: 32px; spacing: 16px; alignment: start;
                 Heading { text: Locale.t(SettingsView.section); }
                 Body { text: Locale.fill("Saved to {profile}. Takes effect the next time you press Play.", "profile", SettingsView.profile-name); }
-                for row[index] in SettingsView.rows: Rectangle {
-                    height: 92px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 8px;
-                    HorizontalLayout {
-                        padding: 12px; spacing: 16px;
-                        VerticalLayout {
-                            Text { text: Locale.t(row.label); color: Ink.text; font-size: 15px; font-weight: 600; }
-                            Text { text: Locale.t(row.help); color: Ink.muted; font-size: 13px; wrap: word-wrap; }
-                            if row.note != "": Text { text: Locale.t(row.note); color: Ink.warn-text; font-size: 13px; }
-                            if row.error != "": Text { text: Locale.t(row.error); color: Ink.warn-text; font-size: 13px; }
-                        }
-                        if row.kind == "bool": CheckBox { checked: row.value == "1" || row.value == "on"; toggled => { SettingsView.edit-setting(row.key, self.checked ? "1" : "0"); } }
-                if row.kind == "choice": ComboBox { model: row.options; current-value: row.value; selected(value) => { SettingsView.edit-setting(row.key, value); } }
-                        if row.kind == "int" || row.kind == "resolution": TextInput { text: row.value; edited => { SettingsView.edit-setting(row.key, self.text); } }
-                        if row.kind == "advanced": HorizontalLayout {
-                            TextInput { text: row.key; edited => { SettingsView.advanced-edit(index, self.text, row.value); } }
-                            TextInput { text: row.value; edited => { SettingsView.advanced-edit(index, row.key, self.text); } }
-                            Action { label: Locale.t("Remove"); activate => { SettingsView.advanced-remove(index); } }
+                Rectangle {
+                    background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                    VerticalLayout {
+                        padding-left: 16px; padding-right: 16px;
+                        for row[index] in SettingsView.rows: Rectangle {
+                            height: 86px;
+                            HorizontalLayout {
+                                spacing: 20px; padding-top: 10px; padding-bottom: 10px;
+                                VerticalLayout {
+                                    vertical-stretch: 1; spacing: 3px;
+                                    Text { text: Locale.t(row.label); color: Ink.text; font-size: 15px; font-weight: 600; }
+                                    Text { text: Locale.t(row.help); color: Ink.muted; font-size: 13px; wrap: word-wrap; }
+                                    if row.note != "": Text { text: Locale.t(row.note); color: Ink.warn-text; font-size: 12px; }
+                                    if row.error != "": Text { text: Locale.t(row.error); color: Ink.warn-text; font-size: 12px; }
+                                }
+                                if row.kind == "bool": CheckBox { checked: row.value == "1" || row.value == "on"; toggled => { SettingsView.edit-setting(row.key, self.checked ? "1" : "0"); } }
+                                if row.kind == "choice": ComboBox { width: 220px; model: row.options; current-value: row.value; selected(value) => { SettingsView.edit-setting(row.key, value); } }
+                                if row.kind == "int" || row.kind == "resolution": TextInput { width: 220px; text: row.value; edited => { SettingsView.edit-setting(row.key, self.text); } }
+                                if row.kind == "advanced": HorizontalLayout {
+                                    width: 420px;
+                                    TextInput { text: row.key; edited => { SettingsView.advanced-edit(index, self.text, row.value); } }
+                                    TextInput { text: row.value; edited => { SettingsView.advanced-edit(index, row.key, self.text); } }
+                                    Action { label: Locale.t("Remove"); activate => { SettingsView.advanced-remove(index); } }
+                                }
+                            }
+                            if index < SettingsView.rows.length - 1: Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Ink.line; }
                         }
                     }
                 }
@@ -169,7 +179,7 @@ export component SettingsPage inherits Rectangle {
                     TextInput { text: SettingsView.advanced-value; edited => { SettingsView.advanced-value = self.text; } }
                     Action { label: Locale.t("Add setting"); activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
                 }
-                Action { label: Locale.t("Reset this page to upstream defaults"); activate => { SettingsView.reset-page(); } }
+                TextLink { label: "Reset this page to upstream defaults"; activate => { SettingsView.reset-page(); } }
                 if SettingsView.message != "": Body { text: Locale.t(SettingsView.message); }
             }
         }

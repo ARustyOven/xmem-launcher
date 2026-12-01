@@ -42,15 +42,15 @@ export component LaunchPage inherits Rectangle {
             if !LaunchView.running: Action { label: Locale.t("Back to Home"); kind: ActionKind.secondary; activate => { LaunchView.back-home(); } }
         }
         Rectangle { height: 8px; border-radius: 4px; background: Ink.well; Rectangle { width: parent.width * LaunchView.progress; height: parent.height; background: Ink.spectrum; border-radius: 4px; } }
-        HorizontalLayout { spacing: 20px; vertical-stretch: 1;
-            Rectangle { width: 340px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
-                Flickable { content-height: parent.height; VerticalLayout { for step in LaunchView.steps: StepRow { data: step; } } }
+        HorizontalLayout { spacing: 20px; height: max(220px, parent.height - 130px);
+            Rectangle { width: parent.width < 1100px ? 280px : 340px; vertical-stretch: 1; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                Flickable { vertical-stretch: 1; content-height: 760px; VerticalLayout { for step in LaunchView.steps: StepRow { data: step; } } }
             }
-            Rectangle { horizontal-stretch: 1; background: Ink.well; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+            Rectangle { horizontal-stretch: 1; vertical-stretch: 1; background: Ink.well; border-color: Ink.line; border-width: 1px; border-radius: 10px;
                 VerticalLayout { spacing: 0px;
                     HorizontalLayout { padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px; Text { text: Locale.t("Output"); color: Ink.text; font-size: 14px; font-weight: 600; } }
                     Rectangle { height: 1px; background: Ink.line; }
-                    Flickable { vertical-stretch: 1; content-height: parent.height; Text { text: LaunchView.output; color: Ink.muted; font-size: 12px; font-family: "monospace"; wrap: word-wrap; } }
+                    Flickable { vertical-stretch: 1; content-height: 760px; Text { x: 16px; y: 14px; width: parent.width - 32px; height: parent.height - 28px; text: LaunchView.output; color: Ink.muted; font-size: 12px; font-family: "monospace"; wrap: word-wrap; vertical-alignment: top; } }
                 }
             }
         }

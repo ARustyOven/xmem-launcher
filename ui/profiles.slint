@@ -30,6 +30,7 @@ export global ProfilesView {
     in property <string> state-size;
     in property <string> status;
     in property <bool> busy;
+    in-out property <bool> backup-menu: false;
     in property <bool> creating;
     in property <bool> renaming;
     in property <string> initial-name;
@@ -39,6 +40,7 @@ export global ProfilesView {
     in property <string> confirm-title;
     in property <string> confirm-body;
     in property <bool> confirm-restore;
+    in property <bool> confirm-duplicate;
     in property <[ProfileRow]> switcher-rows;
     callback select-profile(int);
     callback create-profile(string);
@@ -82,7 +84,7 @@ export component ProfilesPage inherits Rectangle {
     HorizontalLayout {
         spacing: 0px;
         Rectangle {
-            width: 300px;
+            width: 260px;
             background: Ink.well;
             border-color: Ink.line;
             border-width: 0px;
@@ -128,8 +130,8 @@ export component ProfilesPage inherits Rectangle {
         }
         VerticalLayout {
             horizontal-stretch: 1;
-            padding-top: 24px; padding-bottom: 24px; padding-left: 36px; padding-right: 36px;
-            spacing: 14px;
+            padding-top: 20px; padding-bottom: 20px; padding-left: 24px; padding-right: 24px;
+            spacing: 12px;
             if ProfilesView.renaming: HorizontalLayout {
                 rename-name := TextInput { text: ProfilesView.selected-name; accepted => { ProfilesView.rename-profile(rename-name.text); } }
                 Action { label: Locale.t("Save"); kind: ActionKind.primary; activate => { ProfilesView.rename-profile(rename-name.text); } }
@@ -137,12 +139,9 @@ export component ProfilesPage inherits Rectangle {
             if !ProfilesView.renaming: HorizontalLayout {
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Heading { text: ProfilesView.selected-name; font-size: 34px; }
+                    Heading { text: ProfilesView.selected-name; font-size: 32px; }
                     Body { text: Locale.t("Its own Proton prefix, saves and settings. The build is shared with every profile."); }
                 }
-            }
-            if !ProfilesView.renaming: HorizontalLayout {
-                Rectangle { horizontal-stretch: 1; }
                 for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
                     value: colour;
                     label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
@@ -178,7 +177,12 @@ export component ProfilesPage inherits Rectangle {
                         Text { text: Locale.t("Backups"); color: Ink.text; font-size: 22px; font-weight: 700; vertical-alignment: center; }
                         Rectangle { horizontal-stretch: 1; }
                         Action { label: Locale.t("Import…"); enabled: !ProfilesView.busy; activate => { ProfilesView.import-backup(); } }
-                        Action { label: Locale.t("Back up now"); kind: ActionKind.primary; enabled: !ProfilesView.busy; activate => { ProfilesView.backup-now(false); } }
+                        Action { label: Locale.t("Back up now"); kind: ActionKind.primary; enabled: !ProfilesView.busy; activate => { ProfilesView.backup-menu = !ProfilesView.backup-menu; } }
+                    }
+                    if ProfilesView.backup-menu: HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-bottom: 8px; spacing: 8px;
+                        Action { label: Locale.t("Full prefix and saves"); enabled: !ProfilesView.busy; activate => { ProfilesView.backup-menu = false; ProfilesView.backup-now(false); } }
+                        Action { label: Locale.t("Back up saves only"); enabled: !ProfilesView.busy; activate => { ProfilesView.backup-menu = false; ProfilesView.backup-now(true); } }
                     }
                     Rectangle { height: 1px; background: Ink.line; }
                     HorizontalLayout {
@@ -186,7 +190,7 @@ export component ProfilesPage inherits Rectangle {
                         Text { text: Locale.t("When"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; }
                         Text { text: Locale.t("What"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; }
                         Text { text: Locale.t("Size"); color: Ink.muted; font-size: 13px; horizontal-stretch: 1; }
-                        Text { text: Locale.t("Actions"); color: Ink.muted; font-size: 13px; width: 180px; horizontal-alignment: right; }
+                        Text { text: ""; accessible-label: Locale.t("Actions"); color: Ink.muted; font-size: 13px; width: 180px; horizontal-alignment: right; }
                     }
                     for backup[index] in ProfilesView.backup-rows: HorizontalLayout {
                         padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px;
@@ -213,16 +217,10 @@ export component ProfilesPage inherits Rectangle {
             }
             if ProfilesView.status != "": Text { text: ProfilesView.status; color: Ink.warn-text; font-size: 13px; }
             HorizontalLayout {
-                spacing: 12px;
-                Action { label: Locale.t("Switch to"); kind: ActionKind.primary; enabled: ProfilesView.selected-id != ProfilesView.active-id && !ProfilesView.busy; activate => { ProfilesView.switch-profile(ProfilesView.selected-id); } }
-                Action { label: Locale.t("Duplicate"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(false); } }
-                Action { label: Locale.t("Duplicate with prefix and saves"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(true); } }
+                spacing: 8px;
+                if ProfilesView.selected-id != ProfilesView.active-id: Action { label: Locale.t("Switch to"); kind: ActionKind.primary; enabled: !ProfilesView.busy; activate => { ProfilesView.switch-profile(ProfilesView.selected-id); } }
+                Action { label: Locale.t("Duplicate"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(true); } }
                 Action { label: Locale.t("Add to Steam"); enabled: false; }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                Action { label: Locale.t("Back up saves only"); enabled: !ProfilesView.busy; activate => { ProfilesView.backup-now(true); } }
-                Text { text: Locale.t("Add to Steam arrives in a later version."); color: Ink.muted; font-size: 12px; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 Action { label: Locale.t("Delete profile…"); kind: ActionKind.danger; enabled: ProfilesView.profile-rows.length > 1 && !ProfilesView.busy; activate => { ProfilesView.delete-profile(); } }
             }

@@ -54,12 +54,16 @@ enum Command {
         page: String,
         out: String,
         size: (u32, u32),
+        section: Option<String>,
+        demo: Option<String>,
     },
 }
 
 fn parse(args: &[String]) -> Result<Command, String> {
     let mut command = Command::Window;
     let mut profile = None;
+    let mut screenshot_section = None;
+    let mut screenshot_demo = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -67,6 +71,20 @@ fn parse(args: &[String]) -> Result<Command, String> {
             "--play" => command = Command::Play { profile: None },
             "--profile" => profile = Some(it.next().ok_or("--profile needs a profile id")?.clone()),
             "--rollback" => command = Command::Rollback,
+            "--screenshot-section" => {
+                screenshot_section = Some(
+                    it.next()
+                        .ok_or("--screenshot-section needs a section")?
+                        .clone(),
+                )
+            }
+            "--screenshot-demo" => {
+                screenshot_demo = Some(
+                    it.next()
+                        .ok_or("--screenshot-demo needs build or failed")?
+                        .clone(),
+                )
+            }
             "--version" => command = Command::Version,
             "--screenshot" => {
                 let page = it.next().ok_or("--screenshot needs a page")?.clone();
@@ -83,13 +101,23 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     );
                     it.next();
                 }
-                command = Command::Screenshot { page, out, size };
+                command = Command::Screenshot {
+                    page,
+                    out,
+                    size,
+                    section: screenshot_section.clone(),
+                    demo: screenshot_demo.clone(),
+                };
             }
             "--help" | "-h" => command = Command::Help,
             // Read by app.rs before the window is made (Slint's software renderer).
             "--software-renderer" => {}
             other => return Err(format!("unknown argument {other}")),
         }
+    }
+    if let Command::Screenshot { section, demo, .. } = &mut command {
+        *section = screenshot_section;
+        *demo = screenshot_demo;
     }
     if let Command::Play { profile: p } = &mut command {
         *p = profile;
@@ -99,7 +127,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(command)
 }
 
-const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--software-renderer] [--version]";
+const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed]] [--software-renderer] [--version]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -115,9 +143,19 @@ fn main() -> ExitCode {
         Command::SelfCheck => app::self_check(),
         Command::Play { profile } => play::play_headless(profile.as_deref()),
         Command::Rollback => update::rollback(),
-        Command::Screenshot { page, out, size } => {
-            app::screenshot(&page, std::path::Path::new(&out), size)
-        }
+        Command::Screenshot {
+            page,
+            out,
+            size,
+            section,
+            demo,
+        } => app::screenshot(
+            &page,
+            std::path::Path::new(&out),
+            size,
+            section.as_deref(),
+            demo.as_deref(),
+        ),
         Command::Version => {
             println!("xmem-launcher {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -166,7 +204,41 @@ mod tests {
             Ok(Command::Screenshot {
                 page: "home".into(),
                 out: "/t/a.png".into(),
-                size: (800, 600)
+                size: (800, 600),
+                section: None,
+                demo: None,
+            })
+        );
+        assert_eq!(
+            parse(&args(&[
+                "--screenshot",
+                "settings",
+                "/t/s.png",
+                "--screenshot-section",
+                "Storage"
+            ])),
+            Ok(Command::Screenshot {
+                page: "settings".into(),
+                out: "/t/s.png".into(),
+                size: (1280, 800),
+                section: Some("Storage".into()),
+                demo: None
+            })
+        );
+        assert_eq!(
+            parse(&args(&[
+                "--screenshot",
+                "launch",
+                "/t/l.png",
+                "--screenshot-demo",
+                "failed"
+            ])),
+            Ok(Command::Screenshot {
+                page: "launch".into(),
+                out: "/t/l.png".into(),
+                size: (1280, 800),
+                section: None,
+                demo: Some("failed".into())
             })
         );
         assert!(parse(&args(&["--screenshot", "home"])).is_err());

@@ -37,8 +37,8 @@ fn refresh(weak: slint::Weak<AppWindow>, paths: crate::paths::Paths) {
                         .iter()
                         .map(|log| LogRow {
                             key: log.path.to_string_lossy().into_owned().into(),
-                            title: log.title.clone().into(),
-                            when: crate::logbook::format_time(log.modified).into(),
+                            title: friendly_title(&log.title).into(),
+                            when: local_time(log.modified).into(),
                             size: human_size(log.bytes).into(),
                         })
                         .collect();
@@ -62,6 +62,43 @@ fn refresh(weak: slint::Weak<AppWindow>, paths: crate::paths::Paths) {
             }
         });
     });
+}
+
+fn friendly_title(raw: &str) -> String {
+    let (profile, name) = raw
+        .split_once(" · ")
+        .map_or((None, raw), |(p, n)| (Some(p), n));
+    let stem = name.strip_suffix(".log").unwrap_or(name);
+    let kind = stem.split('-').next().unwrap_or(stem);
+    let label = match kind {
+        "build" => "Build",
+        "play" => "Play",
+        "shaders" => "Shaders",
+        "launcher" => "Launcher",
+        "backup" => "Backup",
+        _ => "Log",
+    };
+    profile.map_or_else(
+        || label.to_owned(),
+        |profile| format!("{label} · {profile}"),
+    )
+}
+
+fn local_time(seconds: i64) -> String {
+    let timestamp = seconds as libc::time_t;
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    if unsafe { libc::localtime_r(&timestamp, tm.as_mut_ptr()) }.is_null() {
+        return seconds.to_string();
+    }
+    let tm = unsafe { tm.assume_init() };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min
+    )
 }
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
@@ -134,4 +171,19 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
     });
     refresh(window.as_weak(), paths);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::friendly_title;
+
+    #[test]
+    fn log_titles_show_job_kind_and_profile_without_filename() {
+        assert_eq!(friendly_title("play-20261201-120000.log"), "Play");
+        assert_eq!(
+            friendly_title("Player 1 · play-20261201-120000.log"),
+            "Play · Player 1"
+        );
+        assert_eq!(friendly_title("build-20261201-120000.log"), "Build");
+    }
 }

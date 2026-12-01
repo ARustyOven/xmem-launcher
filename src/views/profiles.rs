@@ -203,7 +203,7 @@ fn refresh(
             profile
                 .game_dir
                 .as_ref()
-                .map(|p| p.display().to_string())
+                .map(|p| crate::views::home::short_path(p))
                 .unwrap_or_else(|| player_message("Not set"))
                 .into(),
         );
@@ -509,6 +509,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
 
     let weak = window.as_weak();
     let context = ctx.clone();
+    let pending_duplicate = Rc::new(RefCell::new(None::<(ProfileId, String, bool)>));
+    let ask_duplicate = pending_duplicate.clone();
     global.on_duplicate_profile(move |with_state| {
         if let Some(window) = weak.upgrade() {
             let view = window.global::<ProfilesView>();
@@ -520,12 +522,13 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_status(player_message("A profile cannot be duplicated while a game or other exclusive task is running.").into());
                 return;
             }
-            let paths = context.paths.clone();
             let name = format!("{} copy", view.get_selected_name());
-            let _ = context.jobs.spawn(JobKind::Backup, context.sink.clone(), move |_, _, _| {
-                crate::profiles::ProfileStore { paths: &paths }.duplicate(&id, &name, with_state)?;
-                Ok(Outcome::Done)
-            });
+            *ask_duplicate.borrow_mut() = Some((id, name, with_state));
+            view.set_confirm_restore(false);
+            view.set_confirm_duplicate(true);
+            view.set_confirm_visible(true);
+            view.set_confirm_title(player_message("Duplicate with prefix and saves?").into());
+            view.set_confirm_body(player_message("The new profile receives a copy of this profile's Proton prefix and saves.").into());
         }
     });
 
@@ -533,11 +536,19 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let context = ctx.clone();
     let restore_pending = pending.clone();
     let delete_pending = pending_delete.clone();
+    let duplicate_pending = pending_duplicate.clone();
     global.on_confirm_action(move || {
         if let Some(window) = weak.upgrade() {
             let view = window.global::<ProfilesView>();
             view.set_confirm_visible(false);
-            if view.get_confirm_restore() {
+            if let Some((id, name, with_state)) = duplicate_pending.borrow_mut().take() {
+                if context.jobs.busy() { view.set_status(player_message("A profile cannot be duplicated while a game or other exclusive task is running.").into()); return; }
+                let paths = context.paths.clone();
+                if context.jobs.spawn(JobKind::Backup, context.sink.clone(), move |_, _, _| {
+                    crate::profiles::ProfileStore { paths: &paths }.duplicate(&id, &name, with_state)?;
+                    Ok(Outcome::Done)
+                }).is_none() { view.set_status(player_message("A profile cannot be duplicated while a game or other exclusive task is running.").into()); }
+            } else if view.get_confirm_restore() {
                 let Some(backup) = restore_pending.borrow_mut().take() else { return; };
                 let paths = context.paths.clone(); let work_backup = backup.clone();
                 if let Some(job) = context.jobs.spawn(JobKind::Restore, context.sink.clone(), move |job, sink, cancel| {

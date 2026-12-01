@@ -41,7 +41,7 @@ component StepRow inherits Pressable {
     in property <bool> active;
     in property <bool> complete;
     enabled: false;
-    height: 52px;
+    height: 48px;
     Rectangle {
         background: root.active ? Ink.raised : transparent;
         border-radius: 8px;
@@ -102,10 +102,9 @@ export component SetupPage inherits Rectangle {
     HorizontalLayout {
         spacing: 0px;
         Rectangle {
-            width: 300px;
+            width: 260px;
             background: Ink.well;
-            border-color: Ink.line;
-            border-width: 1px;
+            Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Ink.line; }
             VerticalLayout {
                 padding-top: 36px;
                 padding-left: 24px;
@@ -123,11 +122,12 @@ export component SetupPage inherits Rectangle {
         Rectangle {
             background: Ink.page;
             VerticalLayout {
-                padding-left: 64px;
-                padding-right: 64px;
-                padding-top: 42px;
-                padding-bottom: 28px;
-                spacing: 18px;
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                padding-left: parent.width > 840px ? (parent.width - 720px) / 2 : 28px;
+                padding-right: parent.width > 840px ? (parent.width - 720px) / 2 : 28px;
+                padding-top: 32px;
+                padding-bottom: 24px;
+                spacing: 14px;
                 HorizontalLayout {
                     spacing: 0px;
                     VerticalLayout {
@@ -173,12 +173,13 @@ export component SetupPage inherits Rectangle {
 
                 if SetupView.step == 1: VerticalLayout {
                     spacing: 8px;
+                    vertical-stretch: 0;
                     Text { text: Locale.t("Game folder"); color: Ink.text; font-size: 14px; font-weight: 600; }
                     HorizontalLayout {
                         spacing: 10px;
                         Rectangle {
                             horizontal-stretch: 1;
-                            min-width: 360px;
+                            min-width: 180px;
                             height: 48px;
                             background: Ink.well;
                             border-width: 1px;
@@ -227,14 +228,15 @@ export component SetupPage inherits Rectangle {
                         }
                     }
                     Pressable {
+                        horizontal-stretch: 1;
                         height: 28px;
-                        Text { text: Locale.t("Used VIctory-xmem from a checkout before? Import settings from a run.conf"); color: Ink.link; font-size: 14px; vertical-alignment: center; }
+                        Text { x: 0px; width: parent.width; text: Locale.t("Used VIctory-xmem from a checkout before? Import settings from a run.conf"); color: Ink.link; font-size: 14px; vertical-alignment: center; horizontal-alignment: left; }
                         TouchArea { clicked => { SetupView.import-run-conf(); } }
                     }
                 }
 
                 if SetupView.step == 2: VerticalLayout {
-                    spacing: 10px;
+                    spacing: 8px;
                     for option[index] in SetupView.proton-options: WizardButton {
                         label: option;
                         selected: SetupView.proton-choice == index;

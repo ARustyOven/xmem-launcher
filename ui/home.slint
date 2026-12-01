@@ -19,6 +19,7 @@ export global HomeView {
     in property <string> backup-status;
     in property <string> feed-heading;
     in property <string> feed-note;
+    in property <string> update-target;
     in property <string> feed-error;
     in property <string> launcher-update;
     in property <string> pin-note;
@@ -28,8 +29,8 @@ export global HomeView {
 
 component StatusRow inherits HorizontalLayout {
     in property <string> title; in property <string> detail; in property <bool> warning; in property <string> link;
-    callback clicked(); spacing: 12px; padding-top: 10px; padding-bottom: 10px;
-    Text { text: "●"; color: root.warning ? Ink.warn : Ink.ok; font-size: 16px; vertical-alignment: center; }
+    callback clicked(); height: 58px; spacing: 12px; padding-top: 7px; padding-bottom: 7px;
+    Text { text: root.warning ? "!" : "✓"; color: root.warning ? Ink.warn : Ink.ok; font-size: 16px; font-weight: 700; vertical-alignment: center; }
     VerticalLayout { spacing: 2px; horizontal-stretch: 1; Text { text: root.title; color: Ink.text; font-weight: 600; } Body { text: Locale.t(root.detail); color: root.warning ? Ink.warn-text : Ink.muted; font-size: 13px; } }
     if root.link != "": Pressable { Body { text: root.link; color: Ink.link; vertical-alignment: center; } activate => { root.clicked(); } }
 }
@@ -37,7 +38,7 @@ component FeedEntry inherits Rectangle {
     in property <FeedRow> data;
     height: 62px; background: data.installed ? Ink.well : transparent;
     HorizontalLayout { padding: 8px; spacing: 10px;
-        Text { text: data.sha; color: data.installed ? Ink.muted : Ink.link; font-size: 13px; font-family: "monospace"; vertical-alignment: top; }
+        Text { width: 76px; text: data.sha; color: data.installed ? Ink.muted : Ink.link; font-size: 13px; font-family: "monospace"; vertical-alignment: top; }
         VerticalLayout { spacing: 3px; Text { text: data.title; color: data.installed ? Ink.muted : Ink.text; font-size: 14px; wrap: word-wrap; } Body { text: data.detail; font-size: 12px; } }
     }
 }
@@ -47,26 +48,33 @@ export component HomePage inherits Rectangle {
     VerticalLayout {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         padding-left: Ink.page-inset(parent.width); padding-right: Ink.page-inset(parent.width);
-        padding-top: 30px; padding-bottom: 20px; spacing: 18px;
+        padding-top: 24px; padding-bottom: 18px; spacing: 14px;
         HorizontalLayout {
             spacing: 24px;
             VerticalLayout {
-                spacing: 7px;
+                spacing: 5px; alignment: start;
                 Text { text: Locale.t("VIctory-xmem"); color: Ink.muted; font-size: 13px; font-weight: 600; }
-                Heading { text: HomeView.building ? Locale.t("Building…") : HomeView.built ? Locale.t("Ready to play") : Locale.t("Not built yet"); font-size: 42px; }
+                Heading { text: HomeView.building ? Locale.t("Building…") : HomeView.built ? Locale.t("Ready to play") : Locale.t("Not built yet"); font-size: 38px; }
                 Body { text: HomeView.subline; color: Ink.muted; }
                 HorizontalLayout { spacing: 12px;
-                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Play"); kind: ActionKind.play; height: 58px; activate => { HomeView.play(); } }
-                    if !HomeView.built && !HomeView.building: Action { label: Locale.t("Build"); kind: ActionKind.play; height: 58px; activate => { HomeView.build(); } }
-                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; height: 58px; activate => { HomeView.shaders(); } }
+                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Play"); kind: ActionKind.play; width: 190px; height: 64px; activate => { HomeView.play(); } }
+                    if !HomeView.built && !HomeView.building: Action { label: Locale.t("Build"); kind: ActionKind.play; width: 190px; height: 64px; activate => { HomeView.build(); } }
+                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; width: 190px; height: 52px; activate => { HomeView.shaders(); } }
                     if HomeView.building: Pressable { height: 44px; Body { text: Locale.t("View build progress"); color: Ink.link; vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
                     if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
                 }
-                Rectangle { height: 1px; background: Ink.line; }
-                StatusRow { title: Locale.t("Game files"); detail: HomeView.game-status; warning: HomeView.game-warning; link: Locale.t("Change"); clicked => { HomeView.change-game(); } }
-                StatusRow { title: Locale.t("Proton"); detail: HomeView.proton-status; warning: HomeView.proton-warning; link: Locale.t("Change"); clicked => { HomeView.change-proton(); } }
-                StatusRow { title: Locale.t("Prefix and saves"); detail: HomeView.backup-status; warning: false; link: Locale.t("Backups"); clicked => { HomeView.backups(); } }
-                StatusRow { title: Locale.t("Shaders"); detail: Locale.t("Prepared on first Play"); warning: false; link: ""; }
+                Rectangle {
+                    height: 264px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                    VerticalLayout { padding-left: 14px; padding-right: 14px; alignment: start;
+                        StatusRow { title: Locale.t("Game files"); detail: HomeView.game-status; warning: HomeView.game-warning; link: Locale.t("Change"); clicked => { HomeView.change-game(); } }
+                        Rectangle { height: 1px; background: Ink.line; }
+                        StatusRow { title: Locale.t("Proton"); detail: HomeView.proton-status; warning: HomeView.proton-warning; link: Locale.t("Change"); clicked => { HomeView.change-proton(); } }
+                        Rectangle { height: 1px; background: Ink.line; }
+                        StatusRow { title: Locale.t("Prefix and saves"); detail: HomeView.backup-status; warning: false; link: Locale.t("Backups"); clicked => { HomeView.backups(); } }
+                        Rectangle { height: 1px; background: Ink.line; }
+                        StatusRow { title: Locale.t("Shaders"); detail: Locale.t("Prepared on first Play"); warning: false; link: ""; }
+                    }
+                }
             }
             Rectangle { width: 1px; background: Ink.line; }
             VerticalLayout {
@@ -74,13 +82,17 @@ export component HomePage inherits Rectangle {
                 Rectangle {
                     background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
                     VerticalLayout {
-                        padding: 16px; spacing: 7px;
-                        HorizontalLayout { Text { text: HomeView.feed-heading == "" ? Locale.t("Checking for updates…") : Locale.fill(Locale.t("{n} new commits"), "n", HomeView.feed-heading); color: Ink.text; font-size: 21px; font-weight: 700; } Rectangle { horizontal-stretch: 1; } }
-                        Body { text: HomeView.pin-note != "" ? Locale.fill(Locale.t("Pinned to {sha}"), "sha", HomeView.pin-note) : Locale.t("Upstream · main"); }
-                        if HomeView.feed-error != "": HorizontalLayout { Body { text: Locale.t(HomeView.feed-error); color: Ink.muted; } Pressable { Body { text: Locale.t("Retry"); color: Ink.link; } activate => { HomeView.retry(); } } }
-                        Flickable { height: 300px; VerticalLayout { if HomeView.feed.length == 0: Body { text: HomeView.feed-error == "" ? Locale.t("No new commits to show.") : ""; } for row in HomeView.feed: FeedEntry { data: row; } } }
+                        padding: 14px; spacing: 7px; alignment: start;
                         HorizontalLayout { spacing: 10px;
-                            Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.pin-note) : Locale.t("Update"); kind: ActionKind.secondary; activate => { HomeView.build(); } }
+                            Text { text: HomeView.feed-heading == "" ? Locale.t("Checking for updates…") : Locale.fill(Locale.t("{n} new commits"), "n", HomeView.feed-heading); color: Ink.text; font-size: 19px; font-weight: 700; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            if HomeView.feed-heading != "0" && HomeView.feed-heading != "": Text { text: Locale.t("Update available"); color: Ink.warn-text; font-size: 12px; vertical-alignment: center; }
+                        }
+                        Body { text: Locale.t(HomeView.feed-note); font-size: 12px; }
+                        if HomeView.feed-error != "": HorizontalLayout { Body { text: Locale.t(HomeView.feed-error); color: Ink.muted; } Pressable { Body { text: Locale.t("Retry"); color: Ink.link; } activate => { HomeView.retry(); } } }
+                        Flickable { height: 390px; content-height: 390px; VerticalLayout { alignment: start; if HomeView.feed.length == 0: Body { text: HomeView.feed-error == "" ? Locale.t("No new commits to show.") : ""; } for row in HomeView.feed: FeedEntry { data: row; } } }
+                        HorizontalLayout { spacing: 10px;
+                            Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : HomeView.update-target != "" ? Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target) : Locale.t("Update"); kind: ActionKind.secondary; activate => { HomeView.build(); } }
                             Rectangle { horizontal-stretch: 1; }
                             Pressable { Body { text: Locale.t("Pin a commit…"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.pin(); } }
                         }

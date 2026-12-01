@@ -173,5 +173,12 @@
   "GE-Proton11-15 is the newest.": "GE-Proton11-15 é a versão mais recente.",
   "The size the game renders at.": "A resolução em que o jogo é renderizado.",
   "Use the card's own node test. Off uses a slower path that works everywhere.": "Usar o teste de nós da própria placa. Desativado, usa um caminho mais lento que funciona em qualquer placa.",
-  "Upscale to 4K with FSR 4.": "Aumentar a resolução para 4K com FSR 4."
+  "Upscale to 4K with FSR 4.": "Aumentar a resolução para 4K com FSR 4.",
+  "Build {sha}": "Compilar {sha}",
+  "Update to {sha}": "Atualizar para {sha}",
+  "Mesa could not be built. The previous build is still available.": "Não foi possível compilar o Mesa. A compilação anterior continua disponível.",
+  "Full prefix and saves": "Prefixo completo e saves",
+  "Duplicate with prefix and saves?": "Duplicar com o prefixo e os saves?",
+  "The new profile receives a copy of this profile's Proton prefix and saves.": "O novo perfil receberá uma cópia do prefixo Proton e dos saves deste perfil.",
+  "xmem": "xmem"
 }

@@ -267,6 +267,95 @@ fn render(window: &AppWindow, model: &ProgressModel) {
     ui.set_steps(slint::ModelRc::new(slint::VecModel::from(model.rows())));
     ui.set_output(model.output().into());
 }
+
+/// Feeds a deterministic build snapshot from recorded upstream output into the progress view.
+pub fn screenshot_demo(window: &AppWindow, demo: &str) -> anyhow::Result<()> {
+    let model = demo_model(demo)?;
+    render(window, &model);
+    Ok(())
+}
+
+fn demo_model(demo: &str) -> anyhow::Result<ProgressModel> {
+    anyhow::ensure!(
+        demo == "build" || demo == "failed",
+        "unknown progress demo {demo}"
+    );
+    let job = JobId(u64::MAX);
+    let mut model = ProgressModel::default();
+    model.apply(&Event::Started {
+        job,
+        kind: JobKind::Build,
+    });
+    let mut step = |step| model.apply(&Event::Step { job, step });
+    step(Step::Prerequisites);
+    step(Step::Source);
+    step(Step::Sdk);
+    step(Step::Dlls);
+    step(Step::Mesa);
+    let output = if demo == "failed" {
+        include_str!("../../tests/fixtures/setup-mesa-failed.txt")
+    } else {
+        include_str!("../../tests/fixtures/setup-ok.txt")
+    };
+    for line in output.lines() {
+        model.apply(&Event::Line {
+            job,
+            text: line.to_owned(),
+        });
+    }
+    if demo == "failed" {
+        let ninja = include_str!("../../tests/fixtures/mesa-ninja.txt");
+        for line in ninja.lines() {
+            model.apply(&Event::Line {
+                job,
+                text: line.to_owned(),
+            });
+        }
+        let tail = ninja.lines().map(str::to_owned).collect::<Vec<_>>();
+        model.apply(&Event::Finished {
+            job,
+            outcome: Outcome::Failed {
+                message: "Mesa could not be built. The previous build is still available.".into(),
+                tail,
+            },
+        });
+    } else {
+        let ninja = include_str!("../../tests/fixtures/mesa-ninja.txt");
+        for line in ninja.lines() {
+            model.apply(&Event::Line {
+                job,
+                text: line.to_owned(),
+            });
+        }
+        model.apply(&Event::Progress {
+            job,
+            done: 812,
+            total: 1204,
+        });
+    }
+    Ok(model)
+}
+
+#[cfg(test)]
+mod demo_tests {
+    use super::demo_model;
+
+    #[test]
+    fn demo_sequences_show_running_and_failed_build_states_from_fixtures() {
+        let running = demo_model("build").unwrap();
+        assert!(running.running);
+        assert!(!running.failed);
+        assert!(running.output().contains("building mesa"));
+        assert!(running.output().contains("[1/3]"));
+        assert!(running.progress > 0.0);
+
+        let failed = demo_model("failed").unwrap();
+        assert!(!failed.running);
+        assert!(failed.failed);
+        assert!(failed.output().contains("FAILED:"));
+        assert!(failed.output().contains("ninja: build stopped"));
+    }
+}
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let model = Rc::new(std::cell::RefCell::new(ProgressModel::default()));
     render(window, &model.borrow());

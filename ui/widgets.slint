@@ -122,6 +122,14 @@ export component Body inherits Text {
     wrap: word-wrap;
 }
 
+export component TextLink inherits Pressable {
+    in property <string> label;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: label;
+    Text { text: Locale.t(root.label); color: Ink.link; font-size: 14px; vertical-alignment: center; }
+}
+
 // A page that is not built yet: a title and a line. Screen tasks replace their page's body.
 export component PagePlaceholder inherits Rectangle {
     in property <string> title;

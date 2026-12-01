@@ -147,7 +147,13 @@ pub fn page_named(name: &str) -> Option<Page> {
 /// `--screenshot <page> <file.png> [WIDTHxHEIGHT]`: renders one page off screen with Slint's software renderer
 /// and writes a PNG. No window opens and the display is not touched. Uses the same data root as a normal start
 /// (point `XMEM_LAUNCHER_HOME` at a throwaway folder for review shots); takes no instance lock.
-pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result<()> {
+pub fn screenshot(
+    page: &str,
+    out: &std::path::Path,
+    size: (u32, u32),
+    section: Option<&str>,
+    demo: Option<&str>,
+) -> Result<()> {
     use slint::Rgb8Pixel;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter};
@@ -189,6 +195,22 @@ pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result
     let window = AppWindow::new().context("make the launcher window")?;
     let _ctx = build(&window, paths, prefs)?;
     window.global::<Shell>().set_page(page);
+    if let Some(section) = section {
+        anyhow::ensure!(
+            page == Page::Settings,
+            "--screenshot-section is only for Settings"
+        );
+        window
+            .global::<launcher_ui::SettingsView>()
+            .invoke_select_section(section.into());
+    }
+    if let Some(demo) = demo {
+        anyhow::ensure!(page == Page::Launch, "--screenshot-demo is only for launch");
+        anyhow::ensure!(
+            demo == "build" || demo == "failed",
+            "unknown progress demo {demo}"
+        );
+    }
     window.show().context("show the off-screen window")?;
     // Let the views' background loads (lists, sizes, git state) land before drawing: run what they post to the
     // event loop for a moment, the way the real loop would.
@@ -200,6 +222,9 @@ pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result
         }
         slint::platform::update_timers_and_animations();
         std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    if let Some(demo) = demo {
+        views::launch::screenshot_demo(&window, demo)?;
     }
 
     let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
