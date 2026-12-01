@@ -26,6 +26,8 @@ zstd = { version = "0.13", features = ["zstdmt"] }
 toml = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdsa"] }
+base64 = "0.22"
 flate2 = "1"
 tar = "0.4"
 slint = { workspace = true }
