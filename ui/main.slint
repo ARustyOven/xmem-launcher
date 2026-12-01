@@ -1,5 +1,5 @@
 // The launcher window: a header with the pages and the profile, then the open page.
-import { Ink, Locale, Pressable } from "widgets.slint";
+import { ControllerHint, Ink, Locale, Pressable } from "widgets.slint";
 import { Page, Shell } from "shell.slint";
 import { HomeView, HomePage } from "home.slint";
 import { LaunchView, LaunchPage } from "launch.slint";
@@ -47,7 +47,19 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     background: Ink.page;
 
-    VerticalLayout {
+    FocusScope {
+      width: parent.width;
+      height: parent.height;
+      key-pressed(event) => {
+          if event.text == Key.Tab || event.text == Key.Backtab {
+              Ink.focus-visible = true;
+              Ink.controller-active = false;
+          } else {
+              Ink.controller-active = false;
+          }
+          reject
+      }
+      VerticalLayout {
         Rectangle {
             height: 56px;
             background: Ink.well;
@@ -109,5 +121,7 @@ export component AppWindow inherits Window {
         if Shell.page == Page.logs: LogsPage { vertical-stretch: 1; }
         if Shell.page == Page.setup: SetupPage { vertical-stretch: 1; }
         if Shell.page == Page.launch: LaunchPage { vertical-stretch: 1; }
+        ControllerHint { }
+      }
     }
 }

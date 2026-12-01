@@ -3,6 +3,7 @@
 
 export global Ink {
     in-out property <bool> focus-visible;
+    in-out property <bool> controller-active;
     public pure function page-inset(page-width: length) -> length { return page-width < 1050px ? 24px : 44px; }
     // Palette from the approved mockups (https://claude.ai/artifact/AjAEgSfxosD7rnNxfdnGcy): deep indigo ground,
     // pink for actions and selection, orange for "needs attention", violet for "OK". The full blue → pink → orange
@@ -53,12 +54,28 @@ export component Pressable inherits FocusScope {
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             if root.enabled {
+                Ink.focus-visible = false;
+                Ink.controller-active = false;
                 root.focus();
                 root.activate();
             }
         }
     }
     @children
+}
+
+// Kept in the shell footer so controller hints never cover a page control.
+export component ControllerHint inherits Rectangle {
+    visible: Ink.controller-active;
+    height: self.visible ? 32px : 0px;
+    background: Ink.well;
+    Text {
+        text: Locale.t("A Select · B Back · LB/RB Pages");
+        color: Ink.muted;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 // play: the one big gradient button. danger: outlined in warn orange (Stop, Delete).
