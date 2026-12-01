@@ -1,4 +1,5 @@
 //! Home (ui/home.slint): status, actions, upstream feed and launcher-update banner.
+use std::cell::Cell;
 use std::rc::Rc;
 
 use launcher_ui::{AppWindow, FeedRow, HomeView, Page, Shell};
@@ -8,6 +9,7 @@ use crate::app::AppContext;
 use crate::builder::{self, toolchain::HostToolchain};
 use crate::events::{Event, JobKind};
 use crate::flows;
+use crate::jobs::JobId;
 use crate::play::RunMode;
 use crate::profiles::ProtonChoice;
 use crate::source::{Commit, Source};
@@ -186,7 +188,7 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
                     }
                     ui.set_feed(slint::ModelRc::new(slint::VecModel::from(rows)));
                     let count = state.behind.len();
-                    ui.set_feed_heading(shared(format!("{count} new commits")));
+                    ui.set_feed_heading(shared(count.to_string()));
                     ui.set_feed_note(shared(if pinned {
                         "Pinned commit"
                     } else {
@@ -254,6 +256,7 @@ fn start_run(window: &AppWindow, ctx: &Rc<AppContext>, mode: RunMode) {
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     update(window, ctx);
+    let fetch_id = Rc::new(Cell::new(None::<JobId>));
     let weak = window.as_weak();
     let context = ctx.clone();
     window.global::<HomeView>().on_play(move || {
@@ -277,9 +280,22 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
     let weak = window.as_weak();
     let context = ctx.clone();
-    window
-        .global::<HomeView>()
-        .on_retry(move || read_feed(context.clone(), weak.clone()));
+    let retry_id = fetch_id.clone();
+    window.global::<HomeView>().on_retry(move || {
+        let prefs = context.prefs.borrow().clone();
+        let id = context.jobs.spawn(
+            JobKind::Fetch,
+            context.sink.clone(),
+            flows::fetch_job(context.paths.clone(), prefs.upstream),
+        );
+        retry_id.set(id);
+        if id.is_none()
+            && let Some(w) = weak.upgrade()
+        {
+            w.global::<HomeView>()
+                .set_feed_error("A job is already running.".into());
+        }
+    });
     let weak = window.as_weak();
     window.global::<HomeView>().on_change_game(move || {
         if let Some(w) = weak.upgrade() {
@@ -306,6 +322,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
     let weak = window.as_weak();
     let context = ctx.clone();
+    let finished_fetch = fetch_id.clone();
     crate::ui_events::subscribe(move |event| match event {
         Event::FeedChanged => read_feed(context.clone(), weak.clone()),
         Event::LauncherUpdateAvailable { tag } => {
@@ -314,20 +331,34 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 update(&w, &context);
             }
         }
-        Event::Finished { job, .. } if context.jobs.running().iter().all(|(id, _)| id != job) => {
+        Event::Finished { job, outcome } => {
             if let Some(w) = weak.upgrade() {
                 update(&w, &context);
+            }
+            if finished_fetch.get() == Some(*job) {
+                finished_fetch.set(None);
+                match outcome {
+                    crate::events::Outcome::Failed { .. } => {
+                        if let Some(w) = weak.upgrade() {
+                            w.global::<HomeView>()
+                                .set_feed_error("Could not check for new commits".into());
+                        }
+                    }
+                    _ => read_feed(context.clone(), weak.clone()),
+                }
+            } else if context.jobs.running().iter().all(|(id, _)| id != job) {
+                read_feed(context.clone(), weak.clone());
             }
         }
         _ => {}
     });
     if ctx.prefs.borrow().check_on_start {
         let p = ctx.prefs.borrow().clone();
-        let _ = ctx.jobs.spawn(
+        fetch_id.set(ctx.jobs.spawn(
             JobKind::Fetch,
             ctx.sink.clone(),
             flows::fetch_job(ctx.paths.clone(), p.upstream),
-        );
+        ));
     }
     read_feed(ctx.clone(), window.as_weak());
 }

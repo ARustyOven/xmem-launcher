@@ -21,8 +21,8 @@ component StepRow inherits Rectangle {
     VerticalLayout { padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px; spacing: 5px;
         HorizontalLayout { spacing: 10px;
             Text { text: data.state == 2 ? "✓" : data.state == 1 ? "◌" : "○"; color: data.state == 2 ? Ink.ok : data.state == 1 ? Ink.warn : Ink.disabled; }
-            Text { text: data.label; color: data.state == 0 ? Ink.muted : Ink.text; horizontal-stretch: 1; font-weight: data.state == 1 ? 600 : 400; }
-            Text { text: data.total > 0 ? Locale.fill(Locale.fill(Locale.t("{done} / {total}"), "done", "" + data.done), "total", "" + data.total) : data.note; color: Ink.muted; font-size: 12px; }
+            Text { text: Locale.t(data.label); color: data.state == 0 ? Ink.muted : Ink.text; horizontal-stretch: 1; font-weight: data.state == 1 ? 600 : 400; }
+            Text { text: data.total > 0 ? Locale.fill(Locale.fill(Locale.t("{done} / {total}"), "done", "" + data.done), "total", "" + data.total) : Locale.t(data.note); color: Ink.muted; font-size: 12px; }
         }
         if data.state == 1 && data.total > 0: Rectangle { height: 4px; background: Ink.well; Rectangle { width: parent.width * min(1.0, data.done / data.total); height: parent.height; background: Ink.warn; } }
     }
@@ -34,9 +34,9 @@ export component LaunchPage inherits Rectangle {
         padding-left: Ink.page-inset(parent.width); padding-right: Ink.page-inset(parent.width); padding-top: 28px; padding-bottom: 24px; spacing: 16px;
         HorizontalLayout { spacing: 20px;
             VerticalLayout { spacing: 5px; horizontal-stretch: 1;
-                Heading { text: LaunchView.title; font-size: 38px; }
-                Body { text: LaunchView.subline; }
-                if LaunchView.error != "": Body { text: LaunchView.error; color: Ink.warn-text; }
+                Heading { text: LaunchView.title == "" ? Locale.t("Progress") : Locale.t(LaunchView.title); font-size: 38px; }
+                Body { text: LaunchView.subline == "" ? Locale.t("Progress will appear here when a job starts.") : Locale.t(LaunchView.subline); }
+                if LaunchView.error != "": Body { text: Locale.t(LaunchView.error); color: Ink.warn-text; }
             }
             if LaunchView.running: Action { label: Locale.t("Stop"); kind: ActionKind.danger; activate => { LaunchView.stop(); } }
             if !LaunchView.running: Action { label: Locale.t("Back to Home"); kind: ActionKind.secondary; activate => { LaunchView.back-home(); } }
