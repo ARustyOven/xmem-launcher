@@ -9,6 +9,8 @@ use std::{
 use crate::paths::{self, Paths};
 use anyhow::{Context, Result, bail};
 
+/// Held for the launcher's life (`flock` on `launcher/launcher.lock`). A second launcher finds it held and hands
+/// over to the first.
 pub struct InstanceLock {
     pub file: File,
 }
@@ -36,6 +38,8 @@ pub fn lock(paths: &Paths) -> Result<Option<InstanceLock>> {
     Ok(Some(InstanceLock { file }))
 }
 
+/// First run's Install: copies the AppImage to the data root, writes
+/// `$XDG_DATA_HOME/applications/xmem-launcher.desktop` and its icon.
 pub fn install(paths: &Paths, appimage: &Path) -> Result<()> {
     let data_home = paths::xdg_data_home(&|name| std::env::var_os(name))
         .context("XDG data home is unavailable")?;
@@ -98,6 +102,7 @@ fn quote_desktop(path: &Path) -> Result<String> {
     Ok(out)
 }
 
+/// First run's Run portable: `XmemLauncher/.portable` beside the AppImage.
 pub fn make_portable(appimage: &Path) -> Result<()> {
     let parent = appimage.parent().context("AppImage path has no parent")?;
     anyhow::ensure!(appimage.is_absolute(), "AppImage path must be absolute");
