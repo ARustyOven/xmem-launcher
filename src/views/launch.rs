@@ -195,6 +195,19 @@ impl ProgressModel {
                     Outcome::Failed { message, tail } => {
                         self.failed = true;
                         self.error = message.clone();
+                        self.title = if self
+                            .steps
+                            .iter()
+                            .any(|s| s.step == Step::Mesa && s.state == 1)
+                        {
+                            "Mesa could not be built".into()
+                        } else {
+                            "Build failed".into()
+                        };
+                        self.subline = message.clone();
+                        if let Some(active) = self.steps.iter_mut().find(|s| s.state == 1) {
+                            active.state = 3;
+                        }
                         self.output.extend(tail.iter().cloned());
                         if self.output.len() > 200 {
                             self.output.drain(..self.output.len() - 200);
@@ -311,12 +324,11 @@ fn demo_model(demo: &str) -> anyhow::Result<ProgressModel> {
                 text: line.to_owned(),
             });
         }
-        let tail = ninja.lines().map(str::to_owned).collect::<Vec<_>>();
         model.apply(&Event::Finished {
             job,
             outcome: Outcome::Failed {
                 message: "Mesa could not be built. The previous build is still available.".into(),
-                tail,
+                tail: Vec::new(),
             },
         });
     } else {
@@ -352,7 +364,9 @@ mod demo_tests {
         let failed = demo_model("failed").unwrap();
         assert!(!failed.running);
         assert!(failed.failed);
+        assert_eq!(failed.title, "Mesa could not be built");
         assert!(failed.output().contains("FAILED:"));
+        assert_eq!(failed.output().matches("FAILED:").count(), 1);
         assert!(failed.output().contains("ninja: build stopped"));
     }
 }
@@ -406,7 +420,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
 }
 
-pub fn relative_time(unix: i64, now: i64) -> String {
+#[cfg(test)]
+fn relative_time(unix: i64, now: i64) -> String {
     let seconds = now.saturating_sub(unix).max(0);
     if seconds < 60 {
         "just now".into()

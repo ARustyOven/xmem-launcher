@@ -21,6 +21,7 @@ export component StoragePanel inherits Rectangle {
     background: transparent;
     clip: true;
     VerticalLayout {
+        padding-top: 24px; padding-left: 28px; padding-right: 28px; padding-bottom: 18px;
         spacing: 14px;
         HorizontalLayout {
             Heading { text: Locale.t("Storage"); vertical-alignment: center; }
@@ -32,11 +33,11 @@ export component StoragePanel inherits Rectangle {
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 6px;
-                for row in StorageView.rows: Rectangle {
+                spacing: 0px;
+                Rectangle { background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 8px;
+                VerticalLayout {
+                for row[index] in StorageView.rows: Rectangle {
                     height: 76px;
-                    background: Ink.raised;
-                    border-radius: 7px;
                     HorizontalLayout {
                         padding-left: 14px; padding-right: 10px; spacing: 14px;
                         VerticalLayout {
@@ -46,13 +47,17 @@ export component StoragePanel inherits Rectangle {
                             Text { text: Locale.t(row.label); color: Ink.text; font-weight: 650; }
                             Body { text: Locale.t(row.note); font-size: 13px; }
                         }
-                        Text { text: row.size; color: Ink.text; vertical-alignment: center; }
+                        Text { text: row.size; color: Ink.text; vertical-alignment: center; width: 112px; horizontal-alignment: right; }
                         if row.removable: Action {
+                            width: 100px;
                             label: Locale.t("Clean up"); kind: ActionKind.danger; enabled: !StorageView.busy;
                             activate => { StorageView.review(row.key); }
                         }
-                        if !row.removable: Text { text: Locale.t("Kept"); color: Ink.muted; vertical-alignment: center; }
+                        if !row.removable: Text { text: Locale.t("Kept"); color: Ink.muted; vertical-alignment: center; width: 100px; horizontal-alignment: center; }
                     }
+                    if index < StorageView.rows.length - 1: Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Ink.line; }
+                }
+                }
                 }
             }
         }

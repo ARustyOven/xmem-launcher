@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 /// Held for the launcher's life (`flock` on `launcher/launcher.lock`). A second launcher finds it held and hands
 /// over to the first.
 pub struct InstanceLock {
-    pub file: File,
+    _file: File,
 }
 
 pub fn lock(paths: &Paths) -> Result<Option<InstanceLock>> {
@@ -35,7 +35,7 @@ pub fn lock(paths: &Paths) -> Result<Option<InstanceLock>> {
     file.set_len(0)?;
     (&file).write_all(std::process::id().to_string().as_bytes())?;
     file.sync_all()?;
-    Ok(Some(InstanceLock { file }))
+    Ok(Some(InstanceLock { _file: file }))
 }
 
 /// First run's Install: copies the AppImage to the data root, writes

@@ -4,7 +4,7 @@
 //! marker beside the AppImage, `XmemLauncher/{data,cache}`), install-to-`$XDG_DATA_HOME`, and custom data/cache
 //! folders from prefs. Every other module asks `Paths` and never builds these paths itself.
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
@@ -83,10 +83,6 @@ impl Paths {
     /// Downloads in progress and verified archives.
     pub fn downloads(&self) -> PathBuf {
         self.cache.join("downloads")
-    }
-    /// Wave 5's packed toolchains.
-    pub fn toolchains(&self) -> PathBuf {
-        self.cache.join("toolchains")
     }
 }
 
@@ -198,11 +194,6 @@ pub fn needs_install_choice(paths: &Paths, env: &dyn Fn(&str) -> Option<OsString
 /// The roots for this process, from the real environment.
 pub fn current() -> Result<Paths> {
     resolve(&|name| std::env::var_os(name))
-}
-
-/// `true` when `path` is inside `root` (both as given; no symlinks resolved).
-pub fn is_within(path: &Path, root: &Path) -> bool {
-    path.starts_with(root)
 }
 
 #[cfg(test)]

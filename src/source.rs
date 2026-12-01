@@ -133,6 +133,26 @@ fn parse_commits(text: &str) -> Result<Vec<Commit>> {
 }
 
 impl Source<'_> {
+    /// Read metadata for a commit already present in the local checkout.
+    pub fn commit(&self, sha: &str) -> Result<Option<Commit>> {
+        if !is_hex_sha(sha) {
+            return Ok(None);
+        }
+        let source = self.paths.source();
+        if !source.is_dir() {
+            return Ok(None);
+        }
+        let format = "%H%x1f%s%x1f%an%x1f%ct";
+        let spec = format!("{sha}^{{commit}}");
+        let Some(text) = git_available(
+            &source,
+            &["log", "-1", &format!("--format={format}"), &spec],
+        ) else {
+            return Ok(None);
+        };
+        Ok(parse_commits(&text)?.into_iter().next())
+    }
+
     /// Clone the configured branch into a sibling staging folder and rename it into place, or update `origin`.
     pub fn ensure_cloned(&self) -> Result<()> {
         let source = self.paths.source();
@@ -464,6 +484,10 @@ mod tests {
         );
         assert!(state.behind.iter().all(|c| c.author == "Author"));
         assert_eq!(source.history(1).unwrap()[0].title, "extra 2");
+        let installed = source.commit(&state.behind[0].sha).unwrap().unwrap();
+        assert_eq!(installed.title, "extra 2");
+        assert_eq!(installed.author, "Author");
+        assert!(source.commit("deadbee").unwrap().is_none());
         let abbreviated = &state.behind[0].sha[..7];
         assert_eq!(
             source.target(Some(abbreviated)).unwrap(),

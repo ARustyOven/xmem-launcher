@@ -47,7 +47,7 @@ fn language_from_locale(locale: &str) -> String {
 /// Use the saved preference when present; otherwise follow the system locale.
 pub fn initial(prefs_language: Option<&str>) -> String {
     match prefs_language {
-        Some(language @ ("en" | "es" | "pt-BR")) => language.to_owned(),
+        Some(language) if LANGUAGES.contains(&language) => language.to_owned(),
         _ => detect(),
     }
 }

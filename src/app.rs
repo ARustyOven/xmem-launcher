@@ -78,15 +78,40 @@ pub fn run(software_renderer: bool) -> Result<()> {
         unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
     }
     let paths = paths::current()?;
-    let Some(_lock) = desktop::lock(&paths)? else {
+    let Some(lock) = desktop::lock(&paths)? else {
         eprintln!("xmem Launcher is already running.");
         return Ok(());
     };
+    if let Err(error) = crate::logbook::prune(&paths, 100) {
+        eprintln!("Could not prune old launcher logs: {error:#}");
+    }
     let prefs = Prefs::load_or_default(&paths);
     let needs_setup =
         !prefs.set_up || paths::needs_install_choice(&paths, &|n| std::env::var_os(n));
-    let window = AppWindow::new().context("make the launcher window")?;
-    let _ctx = build(&window, paths, prefs)?;
+    let window = match AppWindow::new() {
+        Ok(window) => window,
+        Err(error) => {
+            let backend = std::env::var("SLINT_BACKEND").unwrap_or_default();
+            let software = software_renderer
+                || backend.contains("software")
+                || crate::renderer::retry_requested();
+            if crate::renderer::should_retry(!software, crate::renderer::retry_requested()) {
+                eprintln!(
+                    "Window: FemtoVG/OpenGL could not create the window; retrying with software renderer"
+                );
+                drop(lock);
+                return crate::renderer::restart_software();
+            }
+            return Err(error).context("make the launcher window with the software renderer");
+        }
+    };
+    crate::renderer::log_choice(
+        &paths,
+        software_renderer
+            || std::env::var("SLINT_BACKEND").is_ok_and(|v| v.contains("software"))
+            || crate::renderer::retry_requested(),
+    );
+    let _ctx = build(&window, paths.clone(), prefs)?;
     crate::controller::start(window.as_weak());
     window
         .global::<Shell>()
@@ -191,9 +216,30 @@ pub fn screenshot(
     surface.set_size(slint::PhysicalSize::new(width, height));
 
     let paths = paths::current()?;
-    let prefs = Prefs::load_or_default(&paths);
+    // All off-screen review reads stay inside the supplied fake home, even for HOME/XDG based discovery.
+    unsafe {
+        std::env::set_var("HOME", &paths.data);
+        std::env::set_var("XDG_DATA_HOME", &paths.data);
+        std::env::set_var("XDG_CACHE_HOME", &paths.cache);
+        std::env::remove_var("APPIMAGE");
+    }
+    if let Some(demo) = demo {
+        match demo {
+            "build" | "failed" => {
+                anyhow::ensure!(page == Page::Launch, "build demos are only for launch")
+            }
+            "update" => anyhow::ensure!(page == Page::Home, "the update demo is only for home"),
+            _ => anyhow::bail!("unknown screenshot demo {demo}"),
+        }
+    }
+    if demo == Some("update") {
+        seed_home_update_demo(&paths)?;
+    }
+    let mut prefs = Prefs::load_or_default(&paths);
+    // Screenshot rendering is deterministic and never checks the network.
+    prefs.check_on_start = false;
     let window = AppWindow::new().context("make the launcher window")?;
-    let _ctx = build(&window, paths, prefs)?;
+    let _ctx = build(&window, paths.clone(), prefs)?;
     window.global::<Shell>().set_page(page);
     if let Some(section) = section {
         anyhow::ensure!(
@@ -204,12 +250,21 @@ pub fn screenshot(
             .global::<launcher_ui::SettingsView>()
             .invoke_select_section(section.into());
     }
-    if let Some(demo) = demo {
-        anyhow::ensure!(page == Page::Launch, "--screenshot-demo is only for launch");
-        anyhow::ensure!(
-            demo == "build" || demo == "failed",
-            "unknown progress demo {demo}"
-        );
+    if let Some(demo) = demo
+        && demo == "update"
+    {
+        let release = crate::update::Release {
+            tag: "v1.2.3".into(),
+            channel: crate::prefs::Channel::Stable,
+            notes: "## What's new\n\n- A sample launcher improvement.".into(),
+            appimage_url: String::new(),
+            sums_url: String::new(),
+            signature_url: String::new(),
+        };
+        *crate::views::home::update_release().lock().unwrap() = Some(release);
+        window
+            .global::<launcher_ui::HomeView>()
+            .set_launcher_update("xmem Launcher v1.2.3 is available on the stable channel.".into());
     }
     window.show().context("show the off-screen window")?;
     // Let the views' background loads (lists, sizes, git state) land before drawing: run what they post to the
@@ -223,7 +278,7 @@ pub fn screenshot(
         slint::platform::update_timers_and_animations();
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    if let Some(demo) = demo {
+    if let Some(demo @ ("build" | "failed")) = demo {
         views::launch::screenshot_demo(&window, demo)?;
     }
 
@@ -236,6 +291,49 @@ pub fn screenshot(
     crate::fsx::write_atomic(out, &png(width, height, &rgb)?)?;
     println!("{}", out.display());
     Ok(())
+}
+
+/// Adds a local-only installed build to the temporary screenshot home so Home shows commit metadata.
+fn seed_home_update_demo(paths: &Paths) -> Result<String> {
+    use std::process::Command;
+    let source = paths.source();
+    anyhow::ensure!(
+        !source.exists(),
+        "the Home update demo requires an empty fake source folder"
+    );
+    std::fs::create_dir_all(&source)?;
+    let git = |args: &[&str]| -> Result<String> {
+        let output = Command::new("git")
+            .args(["-c", "commit.gpgsign=false"])
+            .arg("-C")
+            .arg(&source)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "screenshot demo git command {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.name", "Demo Author"])?;
+    git(&["config", "user.email", "demo@example.invalid"])?;
+    std::fs::write(source.join("README.demo"), "Local screenshot demo state.\n")?;
+    git(&["add", "README.demo"])?;
+    git(&["commit", "-q", "-m", "Screenshot demo build"])?;
+    let sha = git(&["rev-parse", "HEAD"])?;
+    crate::fsx::write_json(
+        &paths.build_record(),
+        &crate::builder::BuildRecord {
+            sha: sha.clone(),
+            built_at: 1_700_000_000,
+            fsr4: false,
+        },
+    )?;
+    Ok(sha)
 }
 
 /// A minimal RGB8 PNG encoder (flate2 for the zlib stream).

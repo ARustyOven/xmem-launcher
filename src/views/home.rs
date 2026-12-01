@@ -1,6 +1,7 @@
 //! Home (ui/home.slint): status, actions, upstream feed and launcher-update banner.
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
 
 use launcher_ui::{AppWindow, FeedRow, HomeView, Page, Shell};
 use slint::ComponentHandle;
@@ -13,6 +14,11 @@ use crate::jobs::JobId;
 use crate::play::RunMode;
 use crate::profiles::ProtonChoice;
 use crate::source::{Commit, Source};
+
+pub(crate) fn update_release() -> &'static Mutex<Option<crate::update::Release>> {
+    static RELEASE: OnceLock<Mutex<Option<crate::update::Release>>> = OnceLock::new();
+    RELEASE.get_or_init(|| Mutex::new(None))
+}
 
 fn shared(value: impl Into<String>) -> slint::SharedString {
     value.into().into()
@@ -124,6 +130,8 @@ fn update(window: &AppWindow, ctx: &AppContext) {
         .unwrap_or_else(|| "No backup yet".into());
     ui.set_backup_status(shared(backup_text));
     let prefs = ctx.prefs.borrow();
+    let channel = prefs.channel;
+    let language = prefs.language.clone().unwrap_or_else(crate::i18n::detect);
     ui.set_pin_note(shared(
         prefs
             .pin
@@ -135,7 +143,19 @@ fn update(window: &AppWindow, ctx: &AppContext) {
     ui.set_launcher_update(shared(if banner.is_empty() {
         String::new()
     } else {
-        format!("xmem Launcher {banner} is available.")
+        let template = crate::i18n::lookup(
+            &language,
+            "xmem Launcher {tag} is available on the {channel} channel.",
+        );
+        crate::i18n::fill(
+            &crate::i18n::fill(&template, "tag", &banner),
+            "channel",
+            if channel == crate::prefs::Channel::Nightly {
+                "nightly"
+            } else {
+                "stable"
+            },
+        )
     }));
 }
 
@@ -145,6 +165,12 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
     let branch = upstream.branch.clone();
     let repo = repository_label(&upstream.url);
     let pinned = ctx.prefs.borrow().pin.is_some();
+    let language = ctx
+        .prefs
+        .borrow()
+        .language
+        .clone()
+        .unwrap_or_else(crate::i18n::detect);
     std::thread::spawn(move || {
         let result = Source {
             paths: &paths,
@@ -154,10 +180,16 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
         .map(|state| {
             (
                 state,
-                builder::BuildRecord::load(&paths)
+                builder::BuildRecord::load(&paths).ok().flatten().map(|b| {
+                    let commit = Source {
+                        paths: &paths,
+                        upstream: &upstream,
+                    }
+                    .commit(&b.sha)
                     .ok()
-                    .flatten()
-                    .map(|b| b.sha),
+                    .flatten();
+                    (b.sha, commit)
+                }),
             )
         });
         let _ = slint::invoke_from_event_loop(move || {
@@ -170,21 +202,33 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
                     ui.set_feed_error(shared(""));
                     let installed_short = installed
                         .as_ref()
-                        .map(|sha| sha.chars().take(7).collect::<String>());
+                        .map(|(sha, _)| sha.chars().take(7).collect::<String>());
                     let mut rows: Vec<FeedRow> = state
                         .behind
                         .iter()
-                        .map(|c| feed_row(c, installed_short.as_deref() == Some(c.short())))
+                        .map(|c| {
+                            feed_row(c, installed_short.as_deref() == Some(c.short()), &language)
+                        })
                         .collect();
-                    if let Some(sha) = installed
+                    if let Some((sha, metadata)) = installed
                         && !rows
                             .iter()
                             .any(|r| r.sha.as_str() == sha.chars().take(7).collect::<String>())
                     {
                         rows.push(FeedRow {
                             sha: shared(sha.chars().take(7).collect::<String>()),
-                            title: shared("Installed build"),
-                            detail: shared("Installed"),
+                            title: shared(
+                                metadata
+                                    .as_ref()
+                                    .map(|c| c.title.clone())
+                                    .unwrap_or_else(|| "Installed build".into()),
+                            ),
+                            detail: shared(
+                                metadata
+                                    .as_ref()
+                                    .map(|c| installed_detail(c, &language))
+                                    .unwrap_or_else(|| crate::i18n::lookup(&language, "Installed")),
+                            ),
                             installed: true,
                         });
                     }
@@ -261,13 +305,27 @@ fn short_path_with_home(path: &std::path::Path, home: Option<&std::path::Path>) 
     text
 }
 
-fn feed_row(c: &Commit, installed: bool) -> FeedRow {
+fn feed_row(c: &Commit, installed: bool, language: &str) -> FeedRow {
+    let detail = if installed {
+        installed_detail(c, language)
+    } else {
+        format!("{} · {}", c.author, relative_time(c.time))
+    };
     FeedRow {
         sha: shared(c.short()),
         title: shared(&c.title),
-        detail: shared(format!("{} · {}", c.author, relative_time(c.time))),
+        detail: shared(detail),
         installed,
     }
+}
+
+fn installed_detail(commit: &Commit, language: &str) -> String {
+    let template = crate::i18n::lookup(language, "Installed · {author} · {time}");
+    crate::i18n::fill(
+        &crate::i18n::fill(&template, "author", &commit.author),
+        "time",
+        &relative_time(commit.time),
+    )
 }
 fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
     let Ok(profile) = ctx.active_profile() else {
@@ -318,6 +376,48 @@ fn start_run(window: &AppWindow, ctx: &Rc<AppContext>, mode: RunMode) {
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     update(window, ctx);
     let fetch_id = Rc::new(Cell::new(None::<JobId>));
+    let update_job = Rc::new(Cell::new(None::<JobId>));
+    let changelog_release = update_release();
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_show_changelog(move || {
+        if let Some(release) = changelog_release.lock().unwrap().as_ref()
+            && let Some(w) = weak.upgrade()
+        {
+            w.global::<HomeView>()
+                .set_launcher_changelog(crate::update::changelog(release).into());
+        }
+    });
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_close_changelog(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<HomeView>().set_launcher_changelog("".into());
+        }
+    });
+    let update_ctx = ctx.clone();
+    let update_id = update_job.clone();
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_update_launcher(move || {
+        let Some(release) = update_release().lock().unwrap().clone() else {
+            return;
+        };
+        if let Some(w) = weak.upgrade() {
+            w.global::<HomeView>().set_launcher_update_status("".into());
+            w.global::<HomeView>().set_launcher_update_busy(true);
+        }
+        let id = update_ctx.jobs.spawn(
+            JobKind::LauncherUpdate,
+            update_ctx.sink.clone(),
+            move |job, sink, cancel| crate::update::install_job(&release, job, sink, cancel),
+        );
+        update_id.set(id);
+        if id.is_none()
+            && let Some(w) = weak.upgrade()
+        {
+            w.global::<HomeView>().set_launcher_update_busy(false);
+            w.global::<HomeView>()
+                .set_launcher_update_status("A job is already running.".into());
+        }
+    });
     let weak = window.as_weak();
     let context = ctx.clone();
     window.global::<HomeView>().on_play(move || {
@@ -392,6 +492,37 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 update(&w, &context);
             }
         }
+        Event::Progress { job, done, total } if update_job.get() == Some(*job) => {
+            if let Some(w) = weak.upgrade() {
+                let percent = done
+                    .saturating_mul(100)
+                    .checked_div(*total)
+                    .unwrap_or_default()
+                    .min(100) as i32;
+                w.global::<HomeView>().set_launcher_update_progress(percent);
+            }
+        }
+        Event::Finished { job, outcome } if update_job.get() == Some(*job) => {
+            update_job.set(None);
+            if let Some(w) = weak.upgrade() {
+                w.global::<HomeView>().set_launcher_update_busy(false);
+                w.global::<HomeView>().set_launcher_update_progress(0);
+                match outcome {
+                    crate::events::Outcome::Done => {
+                        if let Err(e) = crate::update::restart() {
+                            w.global::<HomeView>()
+                                .set_launcher_update_status(e.to_string().into());
+                        }
+                    }
+                    crate::events::Outcome::Failed { message, .. } => w
+                        .global::<HomeView>()
+                        .set_launcher_update_status(message.clone().into()),
+                    crate::events::Outcome::Cancelled => w
+                        .global::<HomeView>()
+                        .set_launcher_update_status("Update cancelled.".into()),
+                }
+            }
+        }
         Event::Finished { job, outcome } => {
             if let Some(w) = weak.upgrade() {
                 update(&w, &context);
@@ -420,6 +551,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             ctx.sink.clone(),
             flows::fetch_job(ctx.paths.clone(), p.upstream),
         ));
+        let channel = p.channel;
+        let sink = ctx.sink.clone();
+        std::thread::spawn(move || match crate::update::check(channel) {
+            Ok(Some(release)) => {
+                let tag = release.tag.clone();
+                *update_release().lock().unwrap() = Some(release);
+                sink.send(Event::LauncherUpdateAvailable { tag });
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("Launcher update check failed: {error:#}"),
+        });
     }
     read_feed(ctx.clone(), window.as_weak());
 }

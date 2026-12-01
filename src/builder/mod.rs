@@ -214,9 +214,6 @@ mod tests {
     }
 
     impl Toolchain for FakeToolchain {
-        fn name(&self) -> &str {
-            "fake"
-        }
         fn missing(&self) -> Vec<String> {
             self.missing.clone()
         }

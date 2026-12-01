@@ -1,9 +1,5 @@
 //! xmem Launcher: builds VIctory-xmem from upstream, keeps each profile's Proton prefix and saves, and plays.
 //!
-//! Wave 0 skeleton: module interfaces are fixed in docs/launcher/contracts.md. `todo!()` bodies belong to the wave
-//! task named in each module's header.
-// Skeleton phase: most interfaces have no caller yet. Removed in wave 4.
-#![allow(dead_code)]
 
 mod app;
 mod backups;
@@ -21,6 +17,7 @@ mod play;
 mod prefs;
 mod profiles;
 mod proton;
+mod renderer;
 mod settings;
 mod source;
 mod steam;
@@ -127,7 +124,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(command)
 }
 
-const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed]] [--software-renderer] [--version]";
+const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed|update]] [--software-renderer] [--version]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

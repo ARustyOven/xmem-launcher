@@ -2,7 +2,7 @@
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
-use launcher_ui::{AppWindow, Locale, ProtonRow, SettingRow, SettingsView};
+use launcher_ui::{AppWindow, Locale, ProtonRow, SettingRow, SettingsView, SteamRow};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::AppContext;
@@ -152,6 +152,23 @@ fn save_curated(ctx: &AppContext, key: &str, value: &str) -> Result<()> {
     ctx.profiles().save(&profile)
 }
 
+fn refresh_steam(window: &AppWindow, ctx: &AppContext) {
+    let rows = ctx
+        .profiles()
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|profile| SteamRow {
+            id: profile.id.as_str().into(),
+            name: profile.name.into(),
+            added: crate::steam::is_added(&profile.id).unwrap_or(false),
+        })
+        .collect::<Vec<_>>();
+    window
+        .global::<SettingsView>()
+        .set_steam_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let view = window.global::<SettingsView>();
     let section_ctx = ctx.clone();
@@ -269,6 +286,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
     });
     let proton_ctx = ctx.clone();
+    let proton_weak = window.as_weak();
     view.on_proton_select(move |choice| {
         if choice == "latest"
             && let Ok(mut p) = proton_ctx.active_profile()
@@ -281,6 +299,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 p.proton = ProtonChoice::Path { path };
                 let _ = proton_ctx.profiles().save(&p);
             }
+        }
+        if let Some(w) = proton_weak.upgrade() {
+            w.global::<SettingsView>().set_proton_choice(choice.clone());
         }
     });
     let weak_browse = window.as_weak();
@@ -393,10 +414,205 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             window.global::<Locale>().set_language(language);
         }
     });
+    let update_ctx = ctx.clone();
+    let update_weak = window.as_weak();
+    view.on_check_updates(move || {
+        if let Some(w) = update_weak.upgrade() {
+            w.global::<SettingsView>()
+                .set_update_status("Checking for launcher updates…".into());
+        }
+        let channel = update_ctx.prefs.borrow().channel;
+        let language = update_ctx
+            .prefs
+            .borrow()
+            .language
+            .clone()
+            .unwrap_or_else(crate::i18n::detect);
+        let sink = update_ctx.sink.clone();
+        let weak = update_weak.clone();
+        std::thread::spawn(move || match crate::update::check(channel) {
+            Ok(Some(release)) => {
+                let tag = release.tag.clone();
+                *super::home::update_release().lock().unwrap() = Some(release);
+                sink.send(Event::LauncherUpdateAvailable { tag });
+                let text = crate::i18n::lookup(&language, "A launcher update is available.");
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<SettingsView>().set_update_status(text.into());
+                    }
+                });
+            }
+            Ok(None) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<SettingsView>().set_launcher_tag("".into());
+                        w.global::<SettingsView>()
+                            .set_update_status("You have the newest version.".into());
+                    }
+                });
+            }
+            Err(error) => {
+                let message = error.to_string();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<SettingsView>().set_update_status(message.into());
+                    }
+                });
+            }
+        });
+    });
+    let update_weak = window.as_weak();
+    view.on_show_changelog(move || {
+        if let Some(release) = super::home::update_release().lock().unwrap().as_ref()
+            && let Some(w) = update_weak.upgrade()
+        {
+            w.global::<SettingsView>()
+                .set_launcher_changelog(crate::update::changelog(release).into());
+        }
+    });
+    let update_weak = window.as_weak();
+    view.on_close_changelog(move || {
+        if let Some(w) = update_weak.upgrade() {
+            w.global::<SettingsView>().set_launcher_changelog("".into());
+        }
+    });
+    let install_ctx = ctx.clone();
+    let update_weak = window.as_weak();
+    let update_job = Rc::new(std::cell::Cell::new(None::<crate::jobs::JobId>));
+    let update_job_handler = update_job.clone();
+    view.on_update_launcher(move || {
+        let Some(release) = super::home::update_release().lock().unwrap().clone() else {
+            return;
+        };
+        if let Some(w) = update_weak.upgrade() {
+            w.global::<SettingsView>().set_launcher_update_busy(true);
+            w.global::<SettingsView>().set_update_status("".into());
+        }
+        let id = install_ctx.jobs.spawn(
+            JobKind::LauncherUpdate,
+            install_ctx.sink.clone(),
+            move |job, sink, cancel| crate::update::install_job(&release, job, sink, cancel),
+        );
+        update_job_handler.set(id);
+        if id.is_none()
+            && let Some(w) = update_weak.upgrade()
+        {
+            w.global::<SettingsView>().set_launcher_update_busy(false);
+            w.global::<SettingsView>()
+                .set_update_status("A job is already running.".into());
+        }
+    });
+    let rollback_ctx = ctx.clone();
+    let rollback_weak = window.as_weak();
+    view.on_rollback_launcher(move || {
+        if let Err(e) = crate::update::rollback() {
+            if let Some(w) = rollback_weak.upgrade() {
+                w.global::<SettingsView>()
+                    .set_update_status(e.to_string().into());
+            }
+        } else {
+            let _ = rollback_ctx;
+            let _ = crate::update::restart();
+        }
+    });
+    let pref_ctx = ctx.clone();
+    view.on_check_on_start_change(move |enabled| {
+        pref_ctx.prefs.borrow_mut().check_on_start = enabled;
+        let _ = pref_ctx.save_prefs();
+    });
+    let steam_ctx = ctx.clone();
+    let steam_weak = window.as_weak();
+    view.on_toggle_steam(move |id| {
+        let Some(id) = crate::profiles::ProfileId::parse(&id) else {
+            return;
+        };
+        let result = if crate::steam::is_added(&id).unwrap_or(false) {
+            crate::steam::remove(&id)
+        } else {
+            crate::steam::add(&id)
+        };
+        if let Some(w) = steam_weak.upgrade() {
+            w.global::<SettingsView>().set_message(
+                result
+                    .map_or_else(
+                        |e| e.to_string(),
+                        |_| "Restart Steam to see the tile.".into(),
+                    )
+                    .into(),
+            );
+            refresh_steam(&w, &steam_ctx);
+        }
+    });
+    let desktop_ctx = ctx.clone();
+    let desktop_weak = window.as_weak();
+    view.on_toggle_desktop(move || {
+        let Some(window) = desktop_weak.upgrade() else {
+            return;
+        };
+        let was_installed = window.global::<SettingsView>().get_desktop_installed();
+        let result = if was_installed {
+            crate::desktop::uninstall_entry(&desktop_ctx.paths)
+        } else {
+            std::env::var_os("APPIMAGE")
+                .map(std::path::PathBuf::from)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "Applications menu integration requires running from an AppImage."
+                    )
+                })
+                .and_then(|path| crate::desktop::install(&desktop_ctx.paths, &path))
+        };
+        {
+            window.global::<SettingsView>().set_message(
+                result
+                    .as_ref()
+                    .map_or_else(
+                        |e| e.to_string(),
+                        |_| "Applications menu entry updated.".into(),
+                    )
+                    .into(),
+            );
+            if result.is_ok() {
+                window
+                    .global::<SettingsView>()
+                    .set_desktop_installed(!was_installed);
+            }
+        }
+    });
     crate::ui_events::subscribe({
         let weak = window.as_weak();
+        let update_job = update_job.clone();
         move |event| {
             if let Some(window) = weak.upgrade() {
+                if let Event::LauncherUpdateAvailable { tag } = event {
+                    let view = window.global::<SettingsView>();
+                    view.set_launcher_tag(tag.clone().into());
+                    view.set_update_status("A launcher update is available.".into());
+                }
+                if let Event::Progress { job, done, total } = event
+                    && update_job.get() == Some(*job)
+                {
+                    view_progress(&window, *done, *total);
+                }
+                if let Event::Finished { job, outcome } = event
+                    && update_job.get() == Some(*job)
+                {
+                    update_job.set(None);
+                    let view = window.global::<SettingsView>();
+                    view.set_launcher_update_busy(false);
+                    view.set_launcher_update_progress(0);
+                    match outcome {
+                        Outcome::Done => {
+                            if let Err(error) = crate::update::restart() {
+                                view.set_update_status(error.to_string().into());
+                            }
+                        }
+                        Outcome::Failed { message, .. } => {
+                            view.set_update_status(message.clone().into())
+                        }
+                        Outcome::Cancelled => view.set_update_status("Update cancelled.".into()),
+                    }
+                }
                 if let Event::Line { text, .. } = event {
                     let view = window.global::<SettingsView>();
                     view.set_update_status(text.clone().into());
@@ -430,14 +646,37 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_pin_enabled(prefs.pin.is_some());
     view.set_pin(prefs.pin.clone().unwrap_or_default().into());
     view.set_nightly(prefs.channel == Channel::Nightly);
+    view.set_check_on_start(prefs.check_on_start);
     view.set_language(prefs.language.clone().unwrap_or_default().into());
     drop(prefs);
+    let appimage = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute());
+    view.set_desktop_available(appimage.is_some());
+    view.set_desktop_installed(
+        crate::paths::xdg_data_home(&|name| std::env::var_os(name))
+            .is_some_and(|data| data.join("applications/xmem-launcher.desktop").is_file()),
+    );
+    view.set_rollback_available(appimage.as_ref().is_some_and(|p| {
+        let mut old = p.as_os_str().to_os_string();
+        old.push(".old");
+        std::path::PathBuf::from(old).is_file()
+    }));
+    refresh_steam(window, ctx);
     let proton_label = match ctx.active_profile().map(|p| p.proton) {
         Ok(ProtonChoice::LatestGe) => "Latest GE-Proton is selected.".to_string(),
         Ok(ProtonChoice::Path { path }) => format!("{} is selected.", path.display()),
         Err(_) => "Choose a Proton for this profile.".into(),
     };
     view.set_proton_status(proton_label.into());
+    view.set_proton_choice(
+        match ctx.active_profile().map(|p| p.proton) {
+            Ok(ProtonChoice::LatestGe) => "latest".into(),
+            Ok(ProtonChoice::Path { path }) => path.to_string_lossy().into_owned(),
+            Err(_) => "".into(),
+        }
+        .into(),
+    );
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
@@ -479,6 +718,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_history(ModelRc::new(VecModel::from(history)));
     drop(prefs);
     set_rows(window, ctx);
+}
+
+fn view_progress(window: &AppWindow, done: u64, total: u64) {
+    let value = done
+        .saturating_mul(100)
+        .checked_div(total)
+        .unwrap_or_default()
+        .min(100) as i32;
+    window
+        .global::<SettingsView>()
+        .set_launcher_update_progress(value);
 }
 
 #[cfg(test)]

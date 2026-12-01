@@ -22,9 +22,13 @@ export global HomeView {
     in property <string> update-target;
     in property <string> feed-error;
     in property <string> launcher-update;
+    in property <string> launcher-update-status;
+    in property <string> launcher-changelog;
+    in property <bool> launcher-update-busy;
+    in property <int> launcher-update-progress;
     in property <string> pin-note;
     in property <[FeedRow]> feed;
-    callback play(); callback shaders(); callback build(); callback retry(); callback change-game(); callback change-proton(); callback backups(); callback pin();
+    callback play(); callback shaders(); callback build(); callback retry(); callback change-game(); callback change-proton(); callback backups(); callback pin(); callback show-changelog(); callback update-launcher(); callback close-changelog();
 }
 
 component StatusRow inherits HorizontalLayout {
@@ -39,7 +43,7 @@ component FeedEntry inherits Rectangle {
     height: 62px; background: data.installed ? Ink.well : transparent;
     HorizontalLayout { padding: 8px; spacing: 10px;
         Text { width: 76px; text: data.sha; color: data.installed ? Ink.muted : Ink.link; font-size: 13px; font-family: "monospace"; vertical-alignment: top; }
-        VerticalLayout { spacing: 3px; Text { text: data.title; color: data.installed ? Ink.muted : Ink.text; font-size: 14px; wrap: word-wrap; } Body { text: data.detail; font-size: 12px; } }
+        VerticalLayout { spacing: 3px; Text { text: Locale.t(data.title); color: data.installed ? Ink.muted : Ink.text; font-size: 14px; wrap: word-wrap; } Body { text: Locale.t(data.detail); font-size: 12px; } }
     }
 }
 
@@ -102,10 +106,22 @@ export component HomePage inherits Rectangle {
         }
         if HomeView.launcher-update != "": Rectangle { background: Ink.selected; border-radius: 8px; HorizontalLayout {
             padding: 12px; spacing: 12px;
-            Body { text: Locale.t(HomeView.launcher-update); color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
-            Action { label: Locale.t("View changelog"); kind: ActionKind.secondary; }
-            Action { label: Locale.t("Update launcher"); kind: ActionKind.secondary; }
+            Body { text: HomeView.launcher-update; color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
+            if !HomeView.launcher-update-busy: Action { label: Locale.t("View changelog"); kind: ActionKind.secondary; activate => { HomeView.show-changelog(); } }
+            if !HomeView.launcher-update-busy: Action { label: Locale.t("Update launcher"); kind: ActionKind.secondary; activate => { HomeView.update-launcher(); } }
+            if HomeView.launcher-update-busy: Body { text: HomeView.launcher-update-progress > 0 ? Locale.fill(Locale.t("Updating launcher: {percent}%"), "percent", "" + HomeView.launcher-update-progress) : Locale.t("Updating launcher…"); color: Ink.text; vertical-alignment: center; }
+            if HomeView.launcher-update-status != "": Body { text: Locale.t(HomeView.launcher-update-status); color: Ink.warn-text; vertical-alignment: center; }
         } }
+    }
+    if HomeView.launcher-changelog != "": Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: parent.height; background: #00000099;
+        Rectangle { x: (parent.width - 640px) / 2; y: 56px; width: 640px; height: parent.height - 112px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+            VerticalLayout { padding: 20px; spacing: 12px;
+                Heading { text: Locale.t("Launcher changelog"); }
+                Flickable { vertical-stretch: 1; content-height: 1000px; Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: HomeView.launcher-changelog; color: Ink.text; font-size: 14px; wrap: word-wrap; vertical-alignment: top; } }
+                HorizontalLayout { Rectangle { horizontal-stretch: 1; } Action { label: Locale.t("Close"); activate => { HomeView.close-changelog(); } } }
+            }
+        }
     }
 }
 

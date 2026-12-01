@@ -240,16 +240,6 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// Reads an existing run.conf (one written by hand for the scripts): catalog keys become curated values, other
-/// `KEY=VALUE` lines advanced ones, reserved keys are returned apart (`GAME` and `PROTON` seed the profile).
-pub fn import_run_conf(
-    catalog: &Catalog,
-    text: &str,
-) -> (SettingsValues, BTreeMap<String, String>) {
-    let report = import_run_conf_report(catalog, text);
-    (report.values, report.launcher)
-}
-
 /// Imports assignments without executing shell code or expanding variables.
 pub fn import_run_conf_report(catalog: &Catalog, text: &str) -> ImportReport {
     let mut report = ImportReport {

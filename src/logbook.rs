@@ -93,24 +93,6 @@ fn collect_logs(directory: &Path, profile: Option<&str>, logs: &mut Vec<LogFile>
     Ok(())
 }
 
-pub(crate) fn format_time(seconds: i64) -> String {
-    let timestamp = seconds as libc::time_t;
-    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
-    if unsafe { libc::gmtime_r(&timestamp, tm.as_mut_ptr()) }.is_null() {
-        return seconds.to_string();
-    }
-    let tm = unsafe { tm.assume_init() };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
-}
-
 /// Zip all launcher and profile logs. Each entry contains at most its last 20 MiB and the destination is replaced atomically.
 pub fn save_all(paths: &Paths, to: &Path) -> Result<()> {
     let logs = list(paths)?;

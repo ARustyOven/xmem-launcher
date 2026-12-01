@@ -197,16 +197,6 @@ fn current_build_version(channel: Channel) -> Option<(u64, u64, u64)> {
     }
 }
 
-/// Download, verify, self-check, and stage the update. The caller can restart with [`restart`].
-pub fn install(release: &Release) -> Result<()> {
-    install_inner(
-        release,
-        &EventSink::new(|_| {}),
-        JobId(0),
-        &CancelToken::new(),
-    )
-}
-
 /// Job form for `JobKind::LauncherUpdate`; pass the job's sink, id, and cancellation token.
 pub fn install_job(
     release: &Release,

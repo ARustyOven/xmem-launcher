@@ -37,28 +37,16 @@ struct BackupModel {
 enum Action {
     Switch,
     Delete,
+    #[cfg(test)]
     Restore,
-    Backup,
-    Duplicate,
-    Create,
-    Rename,
-    Colour,
-    Import,
-    Export,
 }
 
 fn action_allowed(action: Action, busy: bool, is_active: bool, profile_count: usize) -> bool {
     match action {
         Action::Switch => !busy && !is_active,
         Action::Delete => !busy && profile_count > 1,
-        Action::Restore
-        | Action::Backup
-        | Action::Duplicate
-        | Action::Create
-        | Action::Rename
-        | Action::Colour
-        | Action::Import
-        | Action::Export => !busy,
+        #[cfg(test)]
+        Action::Restore => !busy,
     }
 }
 
@@ -197,6 +185,7 @@ fn refresh(
     global.set_active_id(active.as_str().into());
     if let Some(profile) = profiles.get(selected_index) {
         global.set_selected_id(profile.id.as_str().into());
+        global.set_steam_added(crate::steam::is_added(&profile.id).unwrap_or(false));
         global.set_selected_name(profile.name.clone().into());
         global.set_selected_colour(profile.colour.clone().into());
         global.set_game_files(
@@ -225,6 +214,7 @@ fn refresh(
         global.set_backup_rows(slint_backups(&backups));
     } else {
         global.set_selected_id("".into());
+        global.set_steam_added(false);
         global.set_selected_name("".into());
         global.set_backup_rows(slint_backups(&[]));
     }
@@ -266,6 +256,30 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     if let Ok(profile) = ctx.active_profile() {
         refresh_size(window, ctx, &profile);
     }
+
+    let weak = window.as_weak();
+    let steam_ctx = ctx.clone();
+    global.on_toggle_steam(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let id = w.global::<ProfilesView>().get_selected_id().to_string();
+        let Some(id) = ProfileId::parse(&id) else {
+            return;
+        };
+        let result = if crate::steam::is_added(&id).unwrap_or(false) {
+            crate::steam::remove(&id)
+        } else {
+            crate::steam::add(&id)
+        };
+        w.global::<ProfilesView>().set_status(
+            result
+                .map_or_else(
+                    |e| player_message(&e.to_string()),
+                    |_| player_message("Restart Steam to see the tile."),
+                )
+                .into(),
+        );
+        let _ = refresh(&w, &steam_ctx, Some(&id));
+    });
 
     let weak = window.as_weak();
     let context = ctx.clone();
@@ -735,18 +749,6 @@ mod tests {
         assert!(!action_allowed(Action::Delete, true, false, 2));
         assert!(action_allowed(Action::Restore, false, false, 1));
         assert!(!action_allowed(Action::Restore, true, false, 1));
-        for action in [
-            Action::Backup,
-            Action::Duplicate,
-            Action::Create,
-            Action::Rename,
-            Action::Colour,
-            Action::Import,
-            Action::Export,
-        ] {
-            assert!(action_allowed(action, false, false, 1));
-            assert!(!action_allowed(action, true, false, 1));
-        }
         let backup = Backup {
             profile: ProfileId::default_id(),
             kind: BackupKind::Saves,

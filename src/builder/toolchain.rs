@@ -4,7 +4,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 pub trait Toolchain: Send + Sync {
-    fn name(&self) -> &str;
     /// Tools setup.sh needs that this toolchain cannot provide.
     fn missing(&self) -> Vec<String>;
     /// Environment for script calls (`PATH` additions, `RUSTUP_HOME`…).
@@ -63,10 +62,6 @@ fn is_executable(path: &Path) -> bool {
 }
 
 impl Toolchain for HostToolchain {
-    fn name(&self) -> &str {
-        "host"
-    }
-
     fn missing(&self) -> Vec<String> {
         SETUP_TOOLS
             .iter()
