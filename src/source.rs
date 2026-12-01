@@ -116,7 +116,7 @@ fn parse_commits(text: &str) -> Result<Vec<Commit>> {
             let title = fields.next().unwrap_or_default();
             let author = fields.next().unwrap_or_default();
             let time = fields.next().unwrap_or_default();
-            if sha.is_empty() || title.is_empty() || fields.count() > 0 {
+            if sha.is_empty() || fields.count() > 0 {
                 bail!("git returned an invalid commit record");
             }
             let time = time
@@ -178,7 +178,7 @@ impl Source<'_> {
         let url = self.upstream.url.as_str();
         let branch = self.upstream.branch.as_str();
         let result = Command::new("git")
-            .args(["clone", "--filter=blob:none", "--branch", branch, url])
+            .args(["clone", "--filter=blob:none", "--branch", branch, "--", url])
             .arg(&staging)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
