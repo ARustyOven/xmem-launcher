@@ -1,0 +1,159 @@
+name: xmem Launcher
+
+on:
+  pull_request:
+    paths:
+      - launcher/**
+  push:
+    paths:
+      - launcher/**
+    tags:
+      - 'v*'
+  schedule:
+    - cron: '17 5 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Format, lint, and test
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Slint and gilrs build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config libudev-dev libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxrender-dev libxfixes-dev libxext-dev \
+            libegl1-mesa-dev libgl1-mesa-dev
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup component add --toolchain 1.98.1 rustfmt clippy
+      - name: Check formatting
+        working-directory: launcher
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        working-directory: launcher
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run tests
+        working-directory: launcher
+        run: cargo test --locked
+
+  nightly-change:
+    name: Check for launcher changes since last nightly
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-22.04
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+    steps:
+      - name: Check out full history and tags
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare launcher changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          last_nightly=$(git tag --list 'nightly-*' --sort=-creatordate | head -n 1)
+          if [[ -z "$last_nightly" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$last_nightly"..HEAD -- launcher/; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Build and publish release
+    needs: nightly-change
+    if: >-
+      always() &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'schedule' && needs.nightly-change.outputs.changed == 'true'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install packaging and Slint build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config curl ca-certificates xz-utils binutils \
+            libudev-dev libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxrender-dev libxfixes-dev libxext-dev \
+            libegl1-mesa-dev libgl1-mesa-dev librsvg2-bin
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup component add --toolchain 1.98.1 rustfmt clippy
+      - name: Determine release tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            tag="nightly-$(git rev-list --count "$COMMIT")-$(git rev-parse --short=8 "$COMMIT")"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Stable tags must be vX.Y.Z' >&2; exit 1; }
+            version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' launcher/Cargo.toml | head -n 1)
+            [[ "$REF_NAME" == "v$version" ]] || { echo 'Stable tag must match launcher/Cargo.toml' >&2; exit 1; }
+            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build AppImage
+        working-directory: launcher
+        env:
+          APPIMAGE_OUT: ${{ runner.temp }}/xmem-release
+        run: |
+          mkdir -p "$APPIMAGE_OUT"
+          packaging/appimage.sh --out "$APPIMAGE_OUT"
+      - name: Sign checksums when the key is configured
+        working-directory: launcher
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          SUMS: ${{ runner.temp }}/xmem-release/SHA256SUMS
+        run: packaging/sign.sh "$SUMS"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          TARGET: ${{ github.sha }}
+          ASSET_DIR: ${{ runner.temp }}/xmem-release
+        run: |
+          set -euo pipefail
+          assets=("$ASSET_DIR"/*.AppImage "$ASSET_DIR/SHA256SUMS")
+          if [[ -f "$ASSET_DIR/SHA256SUMS.sig" ]]; then
+            assets+=("$ASSET_DIR/SHA256SUMS.sig")
+          fi
+          gh release create "$TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET" \
+            --title "$TAG" \
+            --notes "xmem Launcher $TAG"
