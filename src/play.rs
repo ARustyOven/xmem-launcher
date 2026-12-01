@@ -1,7 +1,7 @@
 //! Shader preparation and play through upstream's run.sh (tasks 2B and 3C).
 //!
-//! `run.sh shaders` prepares every pipeline (several minutes, ~6 GiB the first time, resumable). `run.sh play` warms
-//! up what is left and starts the game in a `systemd-run --user --scope` unit; Stop sends SIGTERM to the process
+//! `run.sh play` first runs `victory warm`, which prepares every pipeline the first time (several minutes, ~6 GiB,
+//! resumable: an interrupted Play goes on where it stopped), then starts the game in a `systemd-run --user --scope` unit; Stop sends SIGTERM to the process
 //! group, then runs the Proton's `wineserver -k` with the profile's prefix.
 use anyhow::Result;
 
@@ -34,10 +34,8 @@ pub fn run(
     sink: &EventSink,
     cancel: &CancelToken,
 ) -> Result<Outcome> {
-    let step = match mode {
-        RunMode::Shaders => Step::Shaders,
-        RunMode::Play => Step::Play,
-    };
+    // Play prepares shaders first (warm), then the game opens: the parser moves to Step::Play at warm's summary.
+    let step = Step::Shaders;
     sink.send(Event::Step { job, step });
     let call = ScriptCall {
         program: paths.source().join("run.sh"),
@@ -49,7 +47,10 @@ pub fn run(
             mode.arg(),
             crate::builder::utc_timestamp()
         )),
-        steps: vec![step],
+        steps: match mode {
+            RunMode::Shaders => vec![Step::Shaders],
+            RunMode::Play => vec![Step::Shaders, Step::Play],
+        },
     };
     run_script(&call, job, sink, cancel)
 }

@@ -474,5 +474,9 @@
   "Profile {n}": "Perfil {n}",
   "Include FSR 4": "Incluir FSR 4",
   "Download AMD's FSR 4 files with every build, so 4K upscaling works without a rebuild.": "Baixa os arquivos FSR 4 da AMD em cada compilação, para que o upscaling para 4K funcione sem recompilar.",
-  "In use": "Em uso"
+  "In use": "Em uso",
+  "Starting with your active profile.": "Iniciando com o seu perfil ativo.",
+  "The first Play prepares every shader: several minutes and about 6 GiB. If you stop, the next Play goes on from there.": "Na primeira vez que você clica em Jogar, todos os shaders são preparados: vários minutos e cerca de 6 GiB. Se parar, a próxima vez continua de onde parou.",
+  "The game is running. Stop ends it.": "O jogo está rodando. Parar o encerra.",
+  "Prepared when you first press Play: several minutes and about 6 GiB": "Preparados na primeira vez que você clica em Jogar: vários minutos e cerca de 6 GiB"
 }

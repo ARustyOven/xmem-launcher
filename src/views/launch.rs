@@ -81,7 +81,7 @@ impl ProgressModel {
                     ProgressKind::Shaders => {
                         "Shader preparation can take several minutes and resumes if stopped.".into()
                     }
-                    ProgressKind::Play => "The game is starting with your active profile.".into(),
+                    ProgressKind::Play => "Starting with your active profile.".into(),
                 };
                 self.steps = match kind {
                     ProgressKind::Build => [
@@ -103,6 +103,7 @@ impl ProgressModel {
                         total: 0,
                     })
                     .collect(),
+                    // Play prepares shaders (the first time: several minutes), then starts the game.
                     ProgressKind::Shaders => vec![Step::Shaders]
                         .into_iter()
                         .map(|step| StepState {
@@ -122,15 +123,6 @@ impl ProgressModel {
                         })
                         .collect(),
                 };
-                self.steps.push(StepState {
-                    step: Step::Play,
-                    state: 0,
-                    done: 0,
-                    total: 0,
-                });
-                if kind == ProgressKind::Build {
-                    self.steps.pop();
-                }
                 self.progress = 0.0;
             }
             Event::Step { job, step } if self.job == Some(*job) => {
@@ -168,6 +160,13 @@ impl ProgressModel {
                         }
                     }
                     self.steps[index].state = 1;
+                    if self.kind == Some(ProgressKind::Play) {
+                        self.subline = match step {
+                            Step::Shaders => "The first Play prepares every shader: several minutes and about 6 GiB. If you stop, the next Play goes on from there.".into(),
+                            Step::Play => "The game is running. Stop ends it.".into(),
+                            _ => self.subline.clone(),
+                        };
+                    }
                     self.title = match step {
                         Step::Mesa => "Building Mesa".into(),
                         Step::Vkd3d => "Building vkd3d-proton".into(),
@@ -179,7 +178,7 @@ impl ProgressModel {
                         Step::Prerequisites => "Checking build tools".into(),
                         Step::Source => "Updating source".into(),
                         Step::Shaders => "Preparing shaders".into(),
-                        Step::Play => "Starting the game".into(),
+                        Step::Play => "Playing".into(),
                         Step::Wineserver => "Building wineserver".into(),
                     };
                 }
@@ -519,6 +518,35 @@ mod tests {
             kind,
         }
     }
+    #[test]
+    fn play_shows_shader_preparation_then_the_game_once() {
+        let job = JobId(9);
+        let mut model = ProgressModel::default();
+        model.apply(&Event::Started {
+            job,
+            kind: JobKind::Play,
+        });
+        let labels: Vec<String> = model.rows().iter().map(|r| r.label.to_string()).collect();
+        assert_eq!(labels, ["Shaders", "Start game"]);
+        model.apply(&Event::Step {
+            job,
+            step: Step::Shaders,
+        });
+        model.apply(&Event::Progress {
+            job,
+            done: 1367,
+            total: 2743,
+        });
+        assert_eq!(model.title, "Preparing shaders");
+        assert_eq!((model.steps[0].done, model.steps[0].total), (1367, 2743));
+        model.apply(&Event::Step {
+            job,
+            step: Step::Play,
+        });
+        assert_eq!(model.title, "Playing");
+        assert_eq!((model.steps[0].state, model.steps[1].state), (2, 1));
+    }
+
     #[test]
     fn the_header_shows_a_running_build_and_a_failure_until_it_is_seen() {
         let mut model = ProgressModel::default();

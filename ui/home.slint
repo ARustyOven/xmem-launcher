@@ -74,7 +74,6 @@ export component HomePage inherits Rectangle {
                 HorizontalLayout { spacing: 12px; alignment: start; vertical-stretch: 0; height: 64px;
                     if HomeView.built && !HomeView.building: Action { icon: "play"; label: Locale.t("Play"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.play(); } }
                     if !HomeView.built && !HomeView.building: Action { icon: "wrench"; label: Locale.t("Build"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.build(); } }
-                    if HomeView.built && !HomeView.building: Action { icon: "layers"; label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; target-height: 64px; horizontal-padding: 22px; activate => { HomeView.shaders(); } }
                     if HomeView.building: Pressable { feedback: false; height: 44px; Body { text: Locale.t("View build progress"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
                     if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
                 }
@@ -87,7 +86,7 @@ export component HomePage inherits Rectangle {
                         Rectangle { height: 1px; background: Ink.line; }
                         StatusRow { title: "Prefix and saves"; detail: HomeView.backup-status; link: "Backups"; clicked => { HomeView.backups(); } }
                         Rectangle { height: 1px; background: Ink.line; }
-                        StatusRow { title: "Shaders"; detail: "Prepared on first Play"; link: ""; }
+                        StatusRow { title: "Shaders"; detail: "Prepared when you first press Play: several minutes and about 6 GiB"; link: ""; }
                     }
                 }
             }

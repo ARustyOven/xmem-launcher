@@ -80,6 +80,15 @@ pub fn classify(line: &str) -> Option<Parsed> {
     {
         return Some(Parsed::SetupError(line.to_owned()));
     }
+    // `victory warm`'s summary, `<n> made in <s> s (…)`: during Play the pipelines are ready and the game opens.
+    if let Some((made, rest)) = line.split_once(" made in ")
+        && made.parse::<u64>().is_ok()
+        && rest
+            .split_once(" s (")
+            .is_some_and(|(secs, _)| secs.parse::<u64>().is_ok())
+    {
+        return Some(Parsed::StepStarted(Step::Play));
+    }
     if let Some((done, total)) = parse_warm_progress(line) {
         return Some(Parsed::Progress { done, total });
     }
@@ -162,6 +171,23 @@ mod tests {
             classify("50000 pipelines discovered in the game files before starting the game"),
             None
         );
+    }
+
+    #[test]
+    fn warm_summary_means_the_game_is_starting() {
+        assert_eq!(
+            classify(
+                "2743 made in 412 s (3 have no host pipeline, 0 ended their process); ms each: median 81.2, p90 310.0, p99 1200.4, most 9001, sum 640 s"
+            ),
+            Some(Parsed::StepStarted(Step::Play))
+        );
+        assert_eq!(
+            classify(
+                "0 made in 0 s (0 have no host pipeline, 0 ended their process); ms each: median 0.0, p90 0.0, p99 0.0, most 0, sum 0 s"
+            ),
+            Some(Parsed::StepStarted(Step::Play))
+        );
+        assert_eq!(classify("a shader made in 3 s (odd)"), None);
     }
 
     #[test]
