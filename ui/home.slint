@@ -40,7 +40,7 @@ component StatusRow inherits HorizontalLayout {
         Text { text: Locale.t(root.title); color: Ink.text; font-size: 15px; font-weight: 600; }
         Text { text: Locale.t(root.detail); color: root.warning ? Ink.warn-text : Ink.muted; font-size: 14px; overflow: elide; }
     }
-    if root.link != "": Pressable { Body { text: Locale.t(root.link); color: Ink.link; vertical-alignment: center; } activate => { root.clicked(); } }
+    if root.link != "": Pressable { feedback: false; Body { text: Locale.t(root.link); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { root.clicked(); } }
 }
 component FeedEntry inherits Rectangle {
     in property <FeedRow> data;
@@ -75,7 +75,7 @@ export component HomePage inherits Rectangle {
                     if HomeView.built && !HomeView.building: Action { label: Locale.t("Play"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.play(); } }
                     if !HomeView.built && !HomeView.building: Action { label: Locale.t("Build"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.build(); } }
                     if HomeView.built && !HomeView.building: Action { label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; target-height: 64px; horizontal-padding: 22px; activate => { HomeView.shaders(); } }
-                    if HomeView.building: Pressable { height: 44px; Body { text: Locale.t("View build progress"); color: Ink.link; vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
+                    if HomeView.building: Pressable { feedback: false; height: 44px; Body { text: Locale.t("View build progress"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
                     if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
                 }
                 Card {
@@ -100,7 +100,7 @@ export component HomePage inherits Rectangle {
                             Pill { visible: HomeView.feed-heading != "0" && HomeView.feed-heading != "" && HomeView.feed-heading != "Up to date"; label: "Update available"; variant: PillVariant.warn; }
                         }
                         Text { text: Locale.t(HomeView.feed-note); color: Ink.muted; font-size: 14px; overflow: elide; }
-                        if HomeView.feed-error != "": HorizontalLayout { spacing: 8px; Text { text: Locale.t(HomeView.feed-error); color: Ink.warn-text; font-size: 14px; horizontal-stretch: 1; } Pressable { Body { text: Locale.t("Retry"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.retry(); } } }
+                        if HomeView.feed-error != "": HorizontalLayout { spacing: 8px; Text { text: Locale.t(HomeView.feed-error); color: Ink.warn-text; font-size: 14px; horizontal-stretch: 1; } Pressable { feedback: false; Body { text: Locale.t("Retry"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { HomeView.retry(); } } }
                     }
                     Rectangle { height: 1px; background: Ink.line; }
                     Flickable {
@@ -114,7 +114,7 @@ export component HomePage inherits Rectangle {
                     HorizontalLayout { spacing: 10px; padding-left: 22px; padding-right: 22px; padding-top: 12px; padding-bottom: 12px;
                         if HomeView.update-target != "" || HomeView.pin-note != "": Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target); kind: ActionKind.secondary; activate => { HomeView.build(); } }
                         Rectangle { horizontal-stretch: 1; }
-                        Pressable { Body { text: Locale.t("Pin a commit…"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.pin(); } }
+                        Pressable { feedback: false; Body { text: Locale.t("Pin a commit…"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { HomeView.pin(); } }
                     }
                 }
             }

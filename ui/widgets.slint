@@ -64,6 +64,11 @@ export global Locale {
 // Keyboard and pointer hit target shared by interactive controls.
 export component Pressable inherits FocusScope {
     out property <bool> hovered: hit.has-hover;
+    out property <bool> pressed: hit.pressed;
+    // Hover and press feedback: a light wash on hover, a darker one while pressed, faded in and out. Controls whose
+    // shape is not a rounded rectangle, and text links, turn it off and give their own feedback.
+    in property <bool> feedback: true;
+    in property <length> feedback-radius: 6px;
     callback activate();
     key-pressed(event) => {
         if root.enabled && (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
@@ -74,6 +79,12 @@ export component Pressable inherits FocusScope {
         clicked => { if root.enabled { Ink.focus-visible = false; Ink.controller-active = false; root.focus(); root.activate(); } }
     }
     @children
+    if root.feedback: Rectangle {
+        border-radius: root.feedback-radius;
+        background: root.pressed ? #000000 : #ffffff;
+        opacity: !root.enabled ? 0 : root.pressed ? 0.16 : root.hovered ? 0.05 : 0;
+        animate opacity { duration: 140ms; easing: ease-out; }
+    }
 }
 
 // 44 px action button; play uses the spectrum, danger uses an outlined warning colour.
@@ -87,8 +98,13 @@ export component Action inherits Pressable {
     height: root.target-height;
     accessible-role: button;
     accessible-label: label;
+    feedback-radius: root.kind == ActionKind.play ? 8px : 6px;
+    // A small press-in, so a click is felt even before the page reacts.
+    transform-scale: root.pressed && root.enabled ? 97% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 90ms; easing: ease-out; }
     Rectangle {
         border-radius: root.kind == ActionKind.play ? 8px : 6px;
+        animate background { duration: 140ms; }
         background: !root.enabled ? Ink.raised : root.kind == ActionKind.play ? Ink.spectrum
             : root.kind == ActionKind.primary ? (root.hovered ? Ink.accent-hover : Ink.accent)
             : root.kind == ActionKind.danger ? (root.hovered ? Ink.raised : transparent)
@@ -183,14 +199,16 @@ export component Toggle inherits Pressable {
     in property <string> label;
     callback toggled(bool);
     width: Ink.toggle-width; height: Ink.toggle-height;
+    feedback-radius: 15px;
     accessible-role: AccessibleRole.checkbox; accessible-label: Locale.t(root.label); accessible-checked: checked;
     Rectangle {
         border-radius: 15px;
         background: root.enabled ? (root.checked ? Ink.accent : Ink.line) : Ink.raised;
+        animate background { duration: 160ms; }
         knob := Rectangle {
             x: root.checked ? 26px : 4px; y: 4px; width: 22px; height: 22px; border-radius: 11px;
             background: root.enabled ? (root.checked ? Ink.on-accent : Ink.muted) : Ink.disabled;
-            animate x { duration: 120ms; }
+            animate x { duration: 160ms; easing: ease-out; }
         }
     }
     activate => { root.toggled(!root.checked); }
@@ -206,6 +224,7 @@ export component TextField inherits Rectangle {
     in property <string> label;
     in property <InputType> input-type: InputType.text;
     callback edited(string);
+    callback accepted(string);
     height: 44px; background: Ink.well; border-width: (root.focused || field.has-focus) ? 2px : 1px; border-color: root.error ? Ink.warn : (root.focused || field.has-focus) ? Ink.accent : Ink.line; border-radius: 6px;
     accessible-role: text-input; accessible-label: Locale.t(root.label);
     field := TextInput { accessible-role: AccessibleRole.none;
@@ -214,6 +233,7 @@ export component TextField inherits Rectangle {
         input-type: root.input-type;
         selection-background-color: Ink.selected; selection-foreground-color: Ink.text;
         edited => { root.text = self.text; root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
     }
     if root.text == "" && root.placeholder != "": Text {
         x: 12px; width: parent.width - 24px; height: parent.height; text: Locale.t(root.placeholder);
@@ -274,13 +294,15 @@ export component RadioRow inherits Pressable {
     in property <string> pill;
     callback selected();
     min-height: 52px;
+    feedback-radius: Ink.card-radius;
     accessible-role: radio-button;
     accessible-checked: root.checked;
     accessible-label: Locale.t(root.title);
     // A full-width row: radio at the left on the title's line, text left-aligned and stretching, the checked row
     // filled with `selected` (Proton.dc.html).
     Rectangle {
-        background: root.checked ? Ink.selected : (root.hovered ? Ink.raised.brighter(6%) : transparent);
+        background: root.checked ? Ink.selected : transparent;
+        animate background { duration: 160ms; }
         border-radius: Ink.card-radius;
         border-width: (Ink.focus-visible && root.has-focus) ? 2px : 0px;
         border-color: Ink.focus;
@@ -299,7 +321,12 @@ export component RadioRow inherits Pressable {
                     border-radius: 9px;
                     border-width: 2px;
                     border-color: root.checked ? Ink.accent : Ink.line;
-                    if root.checked: Rectangle { x: 4px; y: 4px; width: 10px; height: 10px; border-radius: 5px; background: Ink.accent; }
+                    // The dot grows in when the row is chosen.
+                    Rectangle {
+                        width: root.checked ? 10px : 0px; height: self.width; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2; background: Ink.accent;
+                        animate width { duration: 160ms; easing: ease-out; }
+                    }
                 }
             }
             VerticalLayout {
@@ -324,9 +351,14 @@ export component RadioRow inherits Pressable {
 export component TextLink inherits Pressable {
     in property <string> label;
     height: 32px; accessible-role: button; accessible-label: Locale.t(label);
+    feedback: false;
     // Without a width of its own, the link is as wide as its text, so it starts where its column does.
     preferred-width: link-text.preferred-width;
-    link-text := Text { text: Locale.t(root.label); color: Ink.link; font-size: 14px; vertical-alignment: center; }
+    link-text := Text {
+        text: Locale.t(root.label); font-size: 14px; vertical-alignment: center;
+        color: root.pressed ? Ink.link.darker(25%) : root.hovered ? Ink.link.brighter(25%) : Ink.link;
+        animate color { duration: 120ms; }
+    }
 }
 
 // Small outlined remove icon button.
@@ -340,6 +372,7 @@ export component IconButton inherits Pressable {
 export component DashedOutlineButton inherits Pressable {
     in property <string> label: "+ New profile";
     height: 44px; accessible-role: button; accessible-label: Locale.t(label);
+    feedback-radius: 8px;
     Rectangle { border-radius: 8px; background: transparent;
         for index in 24: Rectangle { x: index * (parent.width / 24); y: 0px; width: parent.width / 48; height: 1px; background: Ink.line; }
         for index in 24: Rectangle { x: index * (parent.width / 24); y: parent.height - 1px; width: parent.width / 48; height: 1px; background: Ink.line; }

@@ -20,8 +20,10 @@ component Tab inherits Pressable {
     height: 56px;
     accessible-role: AccessibleRole.tab;
     accessible-label: label;
+    feedback-radius: 0px;
     Rectangle {
-        background: root.selected || root.hovered ? Ink.raised : transparent;
+        background: root.selected ? Ink.raised : transparent;
+        animate background { duration: 160ms; }
         border-width: (Ink.focus-visible && root.has-focus) ? 3px : 0px;
         border-color: Ink.focus;
         caption := Text {
@@ -116,13 +118,13 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if Shell.page == Page.home: HomePage { vertical-stretch: 1; }
-        if Shell.page == Page.settings: SettingsPage { vertical-stretch: 1; }
-        if Shell.page == Page.profiles: ProfilesPage { vertical-stretch: 1; }
-        if Shell.page == Page.logs: LogsPage { vertical-stretch: 1; }
-        if Shell.page == Page.setup: SetupPage { vertical-stretch: 1; }
-        if Shell.page == Page.launch: LaunchPage { vertical-stretch: 1; }
-        if Shell.page == Page.gallery: GalleryPage { vertical-stretch: 1; }
+        if Shell.page == Page.home: HomePage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.settings: SettingsPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.profiles: ProfilesPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.logs: LogsPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.setup: SetupPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.launch: LaunchPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
+        if Shell.page == Page.gallery: GalleryPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
         ControllerHint { }
       }
     }

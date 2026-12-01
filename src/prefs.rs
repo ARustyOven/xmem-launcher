@@ -50,6 +50,9 @@ pub struct Prefs {
     pub check_on_start: bool,
     /// First run finished (the wizard is not shown again).
     pub set_up: bool,
+    /// The player accepted Microsoft's licence for the Windows SDK that setup.sh downloads with xwin. Until then the
+    /// launcher never answers xwin's licence question for them.
+    pub msvc_license_accepted: bool,
 }
 
 impl Default for Prefs {
@@ -63,6 +66,7 @@ impl Default for Prefs {
             pin: None,
             check_on_start: true,
             set_up: false,
+            msvc_license_accepted: false,
         }
     }
 }

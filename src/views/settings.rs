@@ -754,14 +754,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         std::path::PathBuf::from(old).is_file()
     }));
     refresh_steam(window, ctx);
-    let proton_label = crate::proton::newest_managed(&ctx.paths)
-        .map(|install| {
-            crate::i18n::tf(
-                "{version} · Downloaded by the launcher",
-                &[("version", &install.name)],
-            )
-        })
-        .unwrap_or_else(|| crate::i18n::t("No GE-Proton installed"));
+    let proton_label =
+        crate::proton::latest_ge_detail(crate::proton::newest_ge_here(&ctx.paths).as_ref());
     view.set_proton_status(proton_label.into());
     view.set_proton_choice(
         match ctx.active_profile().map(|p| p.proton) {

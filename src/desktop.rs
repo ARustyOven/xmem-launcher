@@ -38,6 +38,13 @@ pub fn lock(paths: &Paths) -> Result<Option<InstanceLock>> {
     Ok(Some(InstanceLock { _file: file }))
 }
 
+/// Opens a web address in the player's browser. Failure is logged, not shown: the page also prints the address.
+pub fn open_url(url: &str) {
+    if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {
+        eprintln!("xdg-open {url}: {error}");
+    }
+}
+
 /// First run's Install: copies the AppImage to the data root, writes
 /// `$XDG_DATA_HOME/applications/xmem-launcher.desktop` and its icon.
 pub fn install(paths: &Paths, appimage: &Path) -> Result<()> {

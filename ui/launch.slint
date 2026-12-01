@@ -1,5 +1,5 @@
 // Build, shader and play progress.
-import { Ink, Locale, Action, ActionKind, Heading, Body, Mono, EmptyState, Icon } from "widgets.slint";
+import { Ink, Locale, Action, ActionKind, Heading, Body, Mono, EmptyState, Icon, Card } from "widgets.slint";
 import { Page, Shell } from "shell.slint";
 export struct ProgressStep { label: string, state: int, done: int, total: int, note: string }
 export global LaunchView {
@@ -12,7 +12,9 @@ export global LaunchView {
     in property <bool> running;
     in property <bool> failed;
     in property <[ProgressStep]> steps;
+    in property <string> license-url;
     callback stop(); callback back-home();
+    callback accept-license(); callback read-license(string);
 }
 component StepRow inherits Rectangle {
     in property <ProgressStep> data;
@@ -36,11 +38,24 @@ export component LaunchPage inherits Rectangle {
         HorizontalLayout { spacing: 24px;
             VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 6px;
                 Heading { text: LaunchView.title == "" ? Locale.t("Progress") : Locale.t(LaunchView.title); font-size: 34px; }
-                Body { text: LaunchView.subline == "" ? Locale.t("Progress will appear here when a job starts.") : Locale.t(LaunchView.subline); }
+                if LaunchView.subline != "" || !(LaunchView.running || LaunchView.failed): Body { text: LaunchView.subline == "" ? Locale.t("Progress will appear here when a job starts.") : Locale.t(LaunchView.subline); }
                 if LaunchView.error != "": Body { text: Locale.t(LaunchView.error); color: Ink.warn-text; }
             }
             if LaunchView.running: Action { label: Locale.t("Stop"); kind: ActionKind.danger; activate => { LaunchView.stop(); } }
             if !LaunchView.running: Action { label: Locale.t("Back to Home"); width: 164px; kind: ActionKind.secondary; activate => { LaunchView.back-home(); } }
+        }
+        if LaunchView.failed && LaunchView.license-url != "": Card {
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding: 18px; spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 4px;
+                    Text { text: Locale.t("Microsoft Windows SDK licence"); color: Ink.text; font-size: 15px; font-weight: 600; }
+                    Mono { text: LaunchView.license-url; color: Ink.muted; overflow: elide; }
+                }
+                VerticalLayout { alignment: center; Action { label: Locale.t("Read the licence"); kind: ActionKind.secondary; activate => { LaunchView.read-license(LaunchView.license-url); } } }
+                VerticalLayout { alignment: center; Action { label: Locale.t("Accept and build again"); kind: ActionKind.primary; activate => { LaunchView.accept-license(); } } }
+            }
         }
         if LaunchView.running || LaunchView.failed: Rectangle { height: 8px; border-radius: 4px; background: Ink.well; clip: true; Rectangle { x: 0px; width: parent.width * max(0.0, min(1.0, LaunchView.progress)); height: parent.height; background: LaunchView.failed ? Ink.warn : Ink.spectrum; border-radius: 4px; } }
         if LaunchView.running || LaunchView.failed: HorizontalLayout { spacing: 24px; vertical-stretch: 1; height: parent.height - 180px;

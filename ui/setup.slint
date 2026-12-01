@@ -1,5 +1,5 @@
 // First-run setup wizard. Keep SetupView and SetupPage: main.slint exports both.
-import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable, RadioRow, Card, Mono, Icon } from "widgets.slint";
+import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable, RadioRow, Card, Mono, Icon, TextField, TextLink, Toggle } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export global SetupView {
@@ -22,6 +22,11 @@ export global SetupView {
     in-out property <string> notice;
     in-out property <bool> busy;
     in-out property <bool> install-choice-visible;
+    // Why step 1 is skipped: portable, installed, or not running from an AppImage.
+    in-out property <string> install-detail;
+    in-out property <bool> msvc-license-accepted;
+    callback msvc-license-changed(bool);
+    callback read-msvc-license();
     in-out property <bool> portable-restart;
 
     callback game-dir-edited(string);
@@ -96,7 +101,7 @@ export component SetupPage inherits Rectangle {
                 padding-left: 24px;
                 padding-right: 24px;
                 spacing: 6px;
-                StepRow { number: 1; label: Locale.t("Install or portable"); detail: SetupView.install-choice-visible ? "" : (Locale.language == "es" ? "No hace falta (no es un AppImage)" : Locale.language == "pt-BR" ? "Não é necessário (não é um AppImage)" : "Not needed (not an AppImage)"); active: SetupView.step == 0; complete: SetupView.step > 0; }
+                StepRow { number: 1; label: Locale.t("Install or portable"); detail: SetupView.install-choice-visible ? "" : SetupView.install-detail; active: SetupView.step == 0; complete: SetupView.step > 0; }
                 StepRow { number: 2; label: Locale.t("Game files"); active: SetupView.step == 1; complete: SetupView.step > 1; }
                 StepRow { number: 3; label: Locale.t("Proton"); active: SetupView.step == 2; complete: SetupView.step > 2; }
                 StepRow { number: 4; label: Locale.t("Build tools"); active: SetupView.step == 3; complete: SetupView.step > 3; }
@@ -162,25 +167,12 @@ export component SetupPage inherits Rectangle {
                     Text { text: Locale.t("Game folder"); color: Ink.text; font-size: 14px; font-weight: 600; }
                     HorizontalLayout {
                         spacing: 10px;
-                        Rectangle {
+                        TextField {
                             horizontal-stretch: 1;
                             min-width: 180px;
-                            height: 44px;
-                            background: Ink.well;
-                            border-width: 1px;
-                            border-color: Ink.line;
-                            border-radius: 6px;
-                            TextInput {
-                                x: 14px;
-                                y: 0px;
-                                width: parent.width - 28px;
-                                height: parent.height;
-                                text <=> SetupView.game-dir;
-                                edited => { SetupView.game-dir-edited(SetupView.game-dir); }
-                                font-size: 15px;
-                                color: Ink.text;
-                                selection-background-color: Ink.selected;
-                            }
+                            label: "Game folder";
+                            text <=> SetupView.game-dir;
+                            edited(value) => { SetupView.game-dir-edited(value); }
                         }
                         Action { label: Locale.t("Choose folder…"); kind: ActionKind.secondary; target-height: 44px; activate => { SetupView.choose-game-folder(); } }
                     }
@@ -256,10 +248,9 @@ export component SetupPage inherits Rectangle {
                             }
                         }
                     }
-                    Action {
+                    if SetupView.proton-choice == 0 && !SetupView.proton-usable: Action {
                         label: SetupView.proton-downloading ? Locale.t("Downloading…") : Locale.t("Download latest GE-Proton");
                         kind: ActionKind.secondary;
-                        visible: SetupView.proton-choice == 0 && !SetupView.proton-usable;
                         enabled: !SetupView.proton-downloading;
                         activate => { SetupView.download-proton(); }
                     }
@@ -316,7 +307,7 @@ export component SetupPage inherits Rectangle {
                 }
 
                 if SetupView.step == 4: VerticalLayout {
-                    spacing: 16px;
+                    spacing: 16px; alignment: start;
                     Card { VerticalLayout {
                         padding: 8px; spacing: 0px;
                         HorizontalLayout { height: 52px; padding-left: 14px; padding-right: 14px; spacing: 14px; Text { width: 126px; text: Locale.t("Game folder"); color: Ink.muted; font-size: 14px; vertical-alignment: center; } Text { horizontal-stretch: 1; min-width: 0px; text: SetupView.game-summary; color: Ink.text; font-size: 13px; font-family: "DejaVu Sans Mono"; horizontal-alignment: right; vertical-alignment: center; overflow: elide; } }
@@ -325,6 +316,17 @@ export component SetupPage inherits Rectangle {
                         Rectangle { height: 1px; background: Ink.line; }
                         HorizontalLayout { height: 52px; padding-left: 14px; padding-right: 14px; spacing: 14px; Text { width: 126px; text: Locale.t("Upstream source"); color: Ink.muted; font-size: 14px; vertical-alignment: center; } Text { horizontal-stretch: 1; min-width: 0px; text: SetupView.source-summary; color: Ink.text; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; } }
                     } }
+                    // xwin asks before it downloads Microsoft's Windows SDK; the launcher asks here instead.
+                    Card { HorizontalLayout {
+                        padding-left: 22px; padding-right: 22px; padding-top: 16px; padding-bottom: 16px; spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 4px;
+                            Text { text: Locale.t("Accept the Windows SDK licence"); color: Ink.text; font-size: 15px; font-weight: 600; }
+                            Text { text: Locale.t("The build downloads Microsoft's Windows SDK, which needs you to accept its licence first."); color: Ink.muted; font-size: 14px; wrap: word-wrap; }
+                            HorizontalLayout { alignment: start; TextLink { label: "Read the licence"; activate => { SetupView.read-msvc-license(); } } }
+                        }
+                        VerticalLayout { alignment: center; Toggle { label: "Accept the Windows SDK licence"; checked: SetupView.msvc-license-accepted; toggled(value) => { SetupView.msvc-license-changed(value); } } }
+                    } }
                 }
 
                 if SetupView.notice != "": Text { text: SetupView.notice; color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
@@ -332,12 +334,12 @@ export component SetupPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12px;
                     Rectangle { horizontal-stretch: 1; }
-                    Action { label: Locale.t("Back"); kind: ActionKind.secondary; visible: SetupView.step > 0 && !SetupView.portable-restart; activate => { SetupView.back(); } }
-                    if SetupView.step == 4: Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; target-height: 64px; enabled: !SetupView.busy; activate => { SetupView.build(); } }
-                    Action {
+                    // `if`, not `visible`: a hidden item still takes its room in a layout.
+                    if SetupView.step > 0 && !SetupView.portable-restart: Action { label: Locale.t("Back"); kind: ActionKind.secondary; activate => { SetupView.back(); } }
+                    if SetupView.step == 4: Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; enabled: !SetupView.busy && SetupView.msvc-license-accepted; activate => { SetupView.build(); } }
+                    if SetupView.step > 0 && SetupView.step < 4 && !SetupView.portable-restart: Action {
                         label: Locale.t("Continue");
                         kind: ActionKind.primary;
-                        visible: SetupView.step > 0 && SetupView.step < 4 && !SetupView.portable-restart;
                         enabled: (SetupView.step == 1 && SetupView.exe-found && SetupView.shaders-found)
                             || (SetupView.step == 2 && SetupView.proton-usable)
                             || (SetupView.step == 3 && SetupView.missing-tools.length == 0);

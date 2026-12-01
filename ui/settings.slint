@@ -69,7 +69,8 @@ component NavItem inherits Pressable {
     height: 40px;
     Rectangle {
         border-radius: 6px;
-        background: root.selected ? Ink.selected : (root.hovered ? Ink.raised : transparent);
+        background: root.selected ? Ink.selected : transparent;
+        animate background { duration: 160ms; }
         Text { text: root.label; color: root.selected ? Ink.text : Ink.muted; font-size: 15px; vertical-alignment: center; x: 12px; }
     }
 }

@@ -29,11 +29,11 @@ pub fn missing_game_files(dir: &Path) -> Vec<&'static str> {
 }
 
 /// The Proton folder a profile runs with.
-pub fn proton_dir(paths: &Paths, profile: &Profile) -> Result<PathBuf> {
+fn proton_dir_in(paths: &Paths, profile: &Profile, home: &std::path::Path) -> Result<PathBuf> {
     match &profile.proton {
-        ProtonChoice::LatestGe => proton::newest_managed(paths)
+        ProtonChoice::LatestGe => proton::newest_ge(paths, home)
             .map(|p| p.path)
-            .context("No GE-Proton downloaded yet. Download one in Settings, Proton."),
+            .context("No GE-Proton11-15 or newer yet. Download one in Settings, Proton."),
         ProtonChoice::Path { path } => {
             if !proton::is_proton(path) {
                 bail!(
@@ -60,6 +60,15 @@ pub fn needs_fsr4(catalog: &Catalog, profile: &Profile) -> bool {
 
 /// Makes the scripts use this profile: checks its game files, renders run.conf, activates it.
 pub fn prepare(paths: &Paths, catalog: &Catalog, profile: &Profile) -> Result<()> {
+    prepare_in(paths, catalog, profile, &proton::steam_home())
+}
+
+fn prepare_in(
+    paths: &Paths,
+    catalog: &Catalog,
+    profile: &Profile,
+    home: &std::path::Path,
+) -> Result<()> {
     let game = profile
         .game_dir
         .as_deref()
@@ -72,7 +81,7 @@ pub fn prepare(paths: &Paths, catalog: &Catalog, profile: &Profile) -> Result<()
             game.display()
         );
     }
-    let proton = proton_dir(paths, profile)?;
+    let proton = proton_dir_in(paths, profile, home)?;
     let run_conf = settings::render_run_conf(
         catalog,
         &LauncherKeys {
@@ -92,6 +101,7 @@ pub fn build_job(
     catalog: Catalog,
     profile: Profile,
     toolchain: Box<dyn Toolchain>,
+    accept_msvc_license: bool,
 ) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
     move |job, sink, cancel| {
         sink.send(Event::Step {
@@ -113,6 +123,7 @@ pub fn build_job(
         let request = BuildRequest {
             sha,
             fsr4: needs_fsr4(&catalog, &profile),
+            accept_msvc_license,
         };
         builder::build(&paths, &request, toolchain.as_ref(), job, sink, cancel)
     }
@@ -188,14 +199,14 @@ mod tests {
         let catalog = Catalog::builtin().unwrap();
         let mut profile = profile_with_game(&home);
         assert!(
-            prepare(&home.paths, &catalog, &profile)
+            prepare_in(&home.paths, &catalog, &profile, &home.paths.data)
                 .unwrap_err()
                 .to_string()
                 .contains("GE-Proton")
         );
         let proton = fake_proton(&home.paths);
         std::fs::create_dir_all(home.paths.source()).unwrap();
-        prepare(&home.paths, &catalog, &profile).unwrap();
+        prepare_in(&home.paths, &catalog, &profile, &home.paths.data).unwrap();
         let conf = std::fs::read_to_string(home.paths.run_conf()).unwrap();
         assert!(
             conf.contains(&format!("PROTON='{}'", proton.display())),
@@ -208,13 +219,13 @@ mod tests {
         );
         std::fs::remove_file(profile.game_dir.as_ref().unwrap().join("shaders.rpf")).unwrap();
         assert!(
-            prepare(&home.paths, &catalog, &profile)
+            prepare_in(&home.paths, &catalog, &profile, &home.paths.data)
                 .unwrap_err()
                 .to_string()
                 .contains("shaders.rpf")
         );
         profile.game_dir = None;
-        assert!(prepare(&home.paths, &catalog, &profile).is_err());
+        assert!(prepare_in(&home.paths, &catalog, &profile, &home.paths.data).is_err());
     }
 
     #[test]
@@ -257,6 +268,7 @@ mod tests {
             catalog,
             profile,
             toolchain,
+            false,
         );
         let (sink, _) = EventSink::collecting();
         let outcome = job(JobId::next(), &sink, &CancelToken::new()).unwrap();

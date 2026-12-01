@@ -606,6 +606,53 @@ pub fn remove_managed(paths: &Paths, name: &str) -> Result<()> {
     fs::remove_dir_all(resolved).context("remove managed Proton")
 }
 
+/// What "Latest GE-Proton" runs: the newest GE-Proton11-15 or newer on this computer, whether the launcher
+/// downloaded it or Steam has it as a compatibility tool. On a tie the launcher's own copy wins. `None` means there is
+/// none yet and the launcher offers to download one.
+pub fn newest_ge(paths: &Paths, home: &Path) -> Option<ProtonInstall> {
+    newest_ge_in(detect(paths, home))
+}
+
+fn newest_ge_in(installs: Vec<ProtonInstall>) -> Option<ProtonInstall> {
+    installs.into_iter().filter(|p| !p.warns()).max_by(|a, b| {
+        a.ge.cmp(&b.ge).then_with(|| {
+            (a.origin == ProtonOrigin::Managed).cmp(&(b.origin == ProtonOrigin::Managed))
+        })
+    })
+}
+
+/// The home folder whose Steam compatibility tools count (`XMEM_LAUNCHER_PROTON_HOME` overrides HOME for review
+/// renders).
+pub fn steam_home() -> PathBuf {
+    std::env::var_os("XMEM_LAUNCHER_PROTON_HOME")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// The newest GE-Proton for this process's HOME.
+pub fn newest_ge_here(paths: &Paths) -> Option<ProtonInstall> {
+    newest_ge(paths, &steam_home())
+}
+
+/// The second line under "Latest GE-Proton": which copy it is and where it came from.
+pub fn latest_ge_detail(latest: Option<&ProtonInstall>) -> String {
+    match latest {
+        None => crate::i18n::t("Not downloaded yet: the launcher downloads and updates it"),
+        Some(install) => {
+            let version = install
+                .ge
+                .map_or_else(|| install.name.clone(), |v| v.name());
+            let template = match install.origin {
+                ProtonOrigin::Managed => "{version} · Downloaded by the launcher",
+                ProtonOrigin::CompatTool => "{version} · Steam compatibility tool",
+                ProtonOrigin::SteamApp => "{version} · Steam",
+            };
+            crate::i18n::tf(template, &[("version", &version)])
+        }
+    }
+}
+
 /// Newest valid launcher-managed Proton, if any.
 pub fn newest_managed(paths: &Paths) -> Option<ProtonInstall> {
     let mut items = read_installs(&paths.protons(), ProtonOrigin::Managed);
@@ -619,6 +666,26 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::os::unix::fs::PermissionsExt;
     use std::thread;
+
+    #[test]
+    fn latest_ge_is_the_newest_usable_ge_anywhere() {
+        let install = |name: &str, origin: ProtonOrigin| ProtonInstall {
+            name: name.into(),
+            path: PathBuf::from(format!("/{name}")),
+            origin,
+            ge: GeVersion::parse(name),
+        };
+        let steam = install("GE-Proton11-20", ProtonOrigin::CompatTool);
+        let old = install("GE-Proton10-25", ProtonOrigin::CompatTool);
+        let managed = install("GE-Proton11-15", ProtonOrigin::Managed);
+        assert_eq!(
+            newest_ge_in(vec![managed.clone(), steam.clone(), old.clone()]),
+            Some(steam.clone())
+        );
+        assert_eq!(newest_ge_in(vec![old.clone()]), None);
+        let tie = install("GE-Proton11-20", ProtonOrigin::Managed);
+        assert_eq!(newest_ge_in(vec![steam, tie.clone()]), Some(tie));
+    }
 
     #[test]
     fn ge_versions() {

@@ -47,7 +47,8 @@ export component LogsPage inherits Rectangle {
                             accessible-label: Locale.t(row.title) + ", " + row.when + ", " + row.size;
                             activate => { LogsView.select(row.key); }
                             Rectangle {
-                                background: row.key == LogsView.selected-key ? Ink.selected : (parent.hovered ? Ink.page : transparent);
+                                background: row.key == LogsView.selected-key ? Ink.selected : transparent;
+                                animate background { duration: 160ms; }
                                 border-radius: 6px;
                                 border-width: row.key == LogsView.selected-key ? 1px : 0px;
                                 border-color: Ink.accent;

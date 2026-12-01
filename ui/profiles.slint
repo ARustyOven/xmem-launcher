@@ -69,6 +69,9 @@ component ColourSwatch inherits Pressable {
     in property <bool> selected;
     width: 34px;
     height: 34px;
+    feedback-radius: 17px;
+    transform-scale: root.pressed ? 90% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 90ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: Locale.t(label);
     Rectangle {
@@ -100,10 +103,12 @@ export component ProfilesPage inherits Rectangle {
                 Kicker { text: Locale.t("Profiles"); }
                 for row[index] in ProfilesView.profile-rows: row-button := Pressable {
                     height: 64px;
+                    feedback-radius: 8px;
                     activate => { ProfilesView.select-profile(index); }
                     Rectangle {
                         border-radius: 8px;
-                        background: ProfilesView.selected-index == index ? Ink.selected : row-button.hovered ? Ink.raised : transparent;
+                        background: ProfilesView.selected-index == index ? Ink.selected : transparent;
+                        animate background { duration: 160ms; }
                         border-width: 0px;
                         HorizontalLayout {
                             padding: 10px;
@@ -137,8 +142,9 @@ export component ProfilesPage inherits Rectangle {
             padding-top: 28px; padding-bottom: 28px; padding-left: 44px; padding-right: 44px;
             spacing: 20px;
             if ProfilesView.renaming: HorizontalLayout {
-                rename-name := TextInput { text: ProfilesView.selected-name; accepted => { ProfilesView.rename-profile(rename-name.text); } }
-                Action { label: Locale.t("Save"); kind: ActionKind.primary; activate => { ProfilesView.rename-profile(rename-name.text); } }
+                spacing: 10px;
+                rename-name := TextField { horizontal-stretch: 1; label: "Profile name"; text: ProfilesView.selected-name; accepted(value) => { ProfilesView.rename-profile(value); } }
+                Action { width: 120px; label: Locale.t("Save"); kind: ActionKind.primary; activate => { ProfilesView.rename-profile(rename-name.text); } }
             }
             if !ProfilesView.renaming && root.width >= 1360px && Locale.language == "en": HorizontalLayout {
                 spacing: 20px;

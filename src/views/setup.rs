@@ -83,15 +83,6 @@ fn yay_install_line(missing: &[String]) -> String {
     }
 }
 
-fn proton_detection_home() -> PathBuf {
-    // Off-screen review renders replace HOME with their fake launcher data directory. Keep Proton
-    // discovery pointed at host Steam installs when this explicit override is supplied.
-    std::env::var_os("XMEM_LAUNCHER_PROTON_HOME")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
 fn map_import(
     profile: &mut Profile,
     report: settings::ImportReport,
@@ -114,7 +105,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let env = |name: &str| std::env::var_os(name);
     let install_choice_visible = crate::paths::needs_install_choice(&ctx.paths, &env);
     let profile = ctx.active_profile().ok();
-    let home = proton_detection_home();
+    let home = proton::steam_home();
     let selected = profile
         .as_ref()
         .map(|p| p.proton.clone())
@@ -147,6 +138,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     }));
     view.set_step(initial_step.number());
     view.set_install_choice_visible(install_choice_visible);
+    view.set_install_detail(install_detail(&ctx.paths, &env).into());
+    view.set_msvc_license_accepted(ctx.prefs.borrow().msvc_license_accepted);
     view.set_game_dir(
         state
             .game_dir
@@ -294,6 +287,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             }
             if let Some(window) = weak.upgrade() {
                 let view = window.global::<SetupView>();
+                view.set_proton_choice(index);
                 view.set_proton_usable(usable);
                 update_summary(&view, &ctx, &selected);
             }
@@ -493,6 +487,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         });
     }
     {
+        let ctx = ctx.clone();
+        view.on_msvc_license_changed(move |accepted| {
+            ctx.prefs.borrow_mut().msvc_license_accepted = accepted;
+            let _ = ctx.save_prefs();
+        });
+        view.on_read_msvc_license(|| crate::desktop::open_url(crate::builder::MSVC_LICENSE_URL));
+    }
+    {
         let weak = weak.clone();
         view.on_run_portable(move || {
             let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
@@ -543,6 +545,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     ctx.catalog.clone(),
                     profile,
                     Box::new(HostToolchain::from_env()),
+                    prefs.msvc_license_accepted,
                 ),
             );
             if let Some(job) = job {
@@ -579,7 +582,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 match outcome {
                     Outcome::Done => {
                         let mut selection = selection_cb.borrow_mut();
-                        selection.detected = proton::detect(&ctx.paths, &proton_detection_home());
+                        selection.detected = proton::detect(&ctx.paths, &proton::steam_home());
                         selection.selected = ProtonChoice::LatestGe;
                         if let Some(profile) = selection.profile.as_mut() {
                             profile.proton = ProtonChoice::LatestGe;
@@ -654,6 +657,20 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
 }
 
+/// Step 1's line when the install question is skipped.
+fn install_detail(
+    paths: &crate::paths::Paths,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> String {
+    use crate::paths::InstallMode;
+    match paths.mode {
+        InstallMode::Portable => crate::i18n::t("Portable: kept beside the AppImage"),
+        InstallMode::Development => crate::i18n::t("Not needed (not an AppImage)"),
+        InstallMode::Installed if env("APPIMAGE").is_some() => crate::i18n::t("Installed"),
+        InstallMode::Installed => crate::i18n::t("Not needed (not an AppImage)"),
+    }
+}
+
 fn make_proton_options(
     detected: &[proton::ProtonInstall],
     selected: &ProtonChoice,
@@ -671,16 +688,7 @@ fn make_proton_options(
 }
 
 fn proton_details(detected: &[proton::ProtonInstall], paths: &crate::paths::Paths) -> Vec<String> {
-    let latest = proton::newest_managed(paths).map_or_else(
-        || crate::i18n::t("No GE-Proton installed"),
-        |install| {
-            let version = install.ge.map_or(install.name, |version| version.name());
-            crate::i18n::tf(
-                "{version} · Downloaded by the launcher",
-                &[("version", &version)],
-            )
-        },
-    );
+    let latest = proton::latest_ge_detail(proton::newest_ge_here(paths).as_ref());
     let mut details = vec![latest];
     details.extend(detected.iter().map(|install| match install.origin {
         proton::ProtonOrigin::Managed => {
@@ -766,7 +774,7 @@ fn string_model<T: IntoIterator<Item = String>>(values: T) -> ModelRc<SharedStri
 
 fn selected_usable(paths: &crate::paths::Paths, choice: &ProtonChoice) -> bool {
     match choice {
-        ProtonChoice::LatestGe => proton::newest_managed(paths).is_some(),
+        ProtonChoice::LatestGe => proton::newest_ge_here(paths).is_some(),
         ProtonChoice::Path { path } => proton::is_proton(path),
     }
 }
@@ -805,7 +813,7 @@ fn update_summary(view: &SetupView, ctx: &AppContext, selection: &Selection) {
         })
         .unwrap_or_else(|| crate::i18n::t("Not selected"));
     let proton = match &selection.selected {
-        ProtonChoice::LatestGe => proton::newest_managed(&ctx.paths)
+        ProtonChoice::LatestGe => proton::newest_ge_here(&ctx.paths)
             .map(|p| p.name)
             .unwrap_or_else(|| crate::i18n::t("Latest GE-Proton (download required)")),
         ProtonChoice::Path { path } => summary_path(path),

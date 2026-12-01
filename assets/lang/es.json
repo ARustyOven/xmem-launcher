@@ -456,5 +456,14 @@
   "Downloads": "Descargas",
   "{name} · backed up {time}": "{name} · copia de seguridad {time}",
   "{name} · no backup yet": "{name} · aún sin copia de seguridad",
-  "{console} profile": "Perfil {console}"
+  "{console} profile": "Perfil {console}",
+  "Profile name": "Nombre del perfil",
+  "Accept and build again": "Aceptar y compilar de nuevo",
+  "Accept the Windows SDK licence": "Aceptar la licencia del SDK de Windows",
+  "Microsoft Windows SDK licence": "Licencia del SDK de Windows de Microsoft",
+  "Not downloaded yet: the launcher downloads and updates it": "Aún no se descargó: el lanzador lo descarga y lo mantiene actualizado",
+  "Not needed (not an AppImage)": "No hace falta (no es un AppImage)",
+  "Portable: kept beside the AppImage": "Portátil: se guarda junto al AppImage",
+  "Read the licence": "Leer la licencia",
+  "The build downloads Microsoft's Windows SDK, which needs you to accept its licence first.": "La compilación descarga el SDK de Windows de Microsoft, que primero requiere que aceptes su licencia."
 }

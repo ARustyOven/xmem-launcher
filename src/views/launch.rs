@@ -37,6 +37,17 @@ pub struct ProgressModel {
     pub running: bool,
     pub failed: bool,
     pub progress: f32,
+    /// Set when the build stopped at xwin's licence question: the licence's address, for Read and Accept.
+    pub license_url: String,
+}
+
+/// xwin's question when it has no answer: `Do you accept the license at <url> (yes | no)?`.
+fn licence_question(lines: &[String]) -> Option<String> {
+    lines.iter().find_map(|line| {
+        let rest = line.split("Do you accept the license at ").nth(1)?;
+        let url = rest.split_whitespace().next()?;
+        url.starts_with("https://").then(|| url.to_string())
+    })
 }
 impl ProgressModel {
     pub fn apply(&mut self, event: &Event) {
@@ -54,6 +65,7 @@ impl ProgressModel {
                 self.failed = false;
                 self.error.clear();
                 self.output.clear();
+                self.license_url.clear();
                 self.title = match kind {
                     ProgressKind::Build => "Building".into(),
                     ProgressKind::Shaders => "Preparing shaders".into(),
@@ -221,6 +233,12 @@ impl ProgressModel {
                         if self.output.len() > 200 {
                             self.output.drain(..self.output.len() - 200);
                         }
+                        if let Some(url) = licence_question(&self.output) {
+                            self.license_url = url;
+                            self.title = "Accept the Windows SDK licence".into();
+                            self.subline = "The build downloads Microsoft's Windows SDK, which needs you to accept its licence first.".into();
+                            self.error.clear();
+                        }
                     }
                 }
             }
@@ -288,6 +306,7 @@ fn render(window: &AppWindow, model: &ProgressModel) {
     ui.set_progress(model.progress);
     ui.set_steps(slint::ModelRc::new(slint::VecModel::from(model.rows())));
     ui.set_output(model.output().into());
+    ui.set_license_url(model.license_url.clone().into());
 }
 
 /// Feeds a deterministic build snapshot from recorded upstream output into the progress view.
@@ -387,6 +406,18 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
     });
     let weak = window.as_weak();
+    let accept_ctx = ctx.clone();
+    window.global::<LaunchView>().on_accept_license(move || {
+        accept_ctx.prefs.borrow_mut().msvc_license_accepted = true;
+        let _ = accept_ctx.save_prefs();
+        if let Some(w) = weak.upgrade() {
+            crate::views::home::start_build(&w, &accept_ctx);
+        }
+    });
+    window.global::<LaunchView>().on_read_license(|url| {
+        crate::desktop::open_url(&url);
+    });
+    let weak = window.as_weak();
     window.global::<LaunchView>().on_back_home(move || {
         if let Some(w) = weak.upgrade() {
             w.global::<Shell>().set_page(Page::Home);
@@ -454,6 +485,20 @@ mod tests {
             kind,
         }
     }
+    #[test]
+    fn a_licence_stop_asks_the_player_instead_of_showing_an_error() {
+        let lines = vec![
+            "fetching the windows sdk".to_string(),
+            "Do you accept the license at https://go.microsoft.com/fwlink/?LinkId=2086102 (yes | no)?".to_string(),
+            "Error: unknown response to license request".to_string(),
+        ];
+        assert_eq!(
+            licence_question(&lines).as_deref(),
+            Some("https://go.microsoft.com/fwlink/?LinkId=2086102")
+        );
+        assert_eq!(licence_question(&lines[..1]), None);
+    }
+
     #[test]
     fn build_progress_tracks_steps_fraction_output_and_completion() {
         let mut m = ProgressModel::default();

@@ -141,13 +141,13 @@ fn update(window: &AppWindow, ctx: &AppContext) {
         }
     }
     let (proton_name, proton_warn) = match &profile.proton {
-        ProtonChoice::LatestGe => match crate::proton::newest_managed(&ctx.paths) {
-            Some(p) => (
-                crate::i18n::tf("{name}, managed by the launcher", &[("name", &p.name)]),
-                p.warns(),
-            ),
-            None => (crate::i18n::t("No GE-Proton installed"), true),
-        },
+        ProtonChoice::LatestGe => {
+            let latest = crate::proton::newest_ge_here(&ctx.paths);
+            (
+                crate::proton::latest_ge_detail(latest.as_ref()),
+                latest.is_none(),
+            )
+        }
         ProtonChoice::Path { path } => {
             let installs = crate::proton::detect(
                 &ctx.paths,
@@ -377,7 +377,7 @@ fn installed_detail(commit: &Commit, language: &str) -> String {
         &relative_time(commit.time),
     )
 }
-fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
+pub(crate) fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
     let Ok(profile) = ctx.active_profile() else {
         return;
     };
@@ -394,6 +394,7 @@ fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
             catalog,
             profile,
             Box::new(HostToolchain::from_env()),
+            prefs.msvc_license_accepted,
         ),
     );
     if started.is_some() {

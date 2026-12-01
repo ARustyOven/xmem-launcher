@@ -127,6 +127,24 @@ pub struct BuildRequest {
     /// Full SHA to check out (source::Source::target).
     pub sha: String,
     pub fsr4: bool,
+    /// Pass `XWIN_ACCEPT_LICENSE=true` so xwin (setup.sh's Windows SDK step) does not stop at its licence question.
+    /// Only true once the player has accepted the licence in the launcher.
+    pub accept_msvc_license: bool,
+}
+
+/// The licence xwin asks about before it downloads the Windows SDK.
+pub const MSVC_LICENSE_URL: &str = "https://go.microsoft.com/fwlink/?LinkId=2086102";
+
+/// The environment for setup.sh: the toolchain's, plus xwin's licence answer when the player gave it.
+fn setup_env(
+    toolchain: &dyn Toolchain,
+    request: &BuildRequest,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut env = toolchain.env();
+    if request.accept_msvc_license {
+        env.push(("XWIN_ACCEPT_LICENSE".into(), "true".into()));
+    }
+    env
 }
 
 /// The whole build: prerequisites (toolchain.missing) → `setup.sh <step>` for each of setup_steps, one call per step
@@ -162,7 +180,7 @@ pub fn build(
             args: vec![OsString::from(
                 step.setup_arg().expect("setup step has an argument"),
             )],
-            env: toolchain.env(),
+            env: setup_env(toolchain, request),
             cwd: paths.source(),
             log: log.clone(),
             steps: vec![step],
@@ -258,6 +276,26 @@ mod tests {
     }
 
     #[test]
+    fn xwin_licence_is_answered_only_when_accepted() {
+        let toolchain = FakeToolchain {
+            missing: Vec::new(),
+            env: Vec::new(),
+        };
+        let mut request = BuildRequest {
+            sha: "0".repeat(40),
+            fsr4: false,
+            accept_msvc_license: false,
+        };
+        let has = |env: &[(std::ffi::OsString, std::ffi::OsString)]| {
+            env.iter()
+                .any(|(k, v)| k == "XWIN_ACCEPT_LICENSE" && v == "true")
+        };
+        assert!(!has(&setup_env(&toolchain, &request)));
+        request.accept_msvc_license = true;
+        assert!(has(&setup_env(&toolchain, &request)));
+    }
+
+    #[test]
     fn steps_follow_setup_sh() {
         let args: Vec<_> = setup_steps(true)
             .into_iter()
@@ -283,6 +321,7 @@ mod tests {
             &BuildRequest {
                 sha: "abc".into(),
                 fsr4: false,
+                accept_msvc_license: false,
             },
             &tools,
             JobId(10),
@@ -310,6 +349,7 @@ mod tests {
         let request = BuildRequest {
             sha: "0123456789abcdef".into(),
             fsr4: true,
+            accept_msvc_license: false,
         };
         assert_eq!(
             build(
@@ -354,6 +394,7 @@ mod tests {
             &BuildRequest {
                 sha: "abc".into(),
                 fsr4: false,
+                accept_msvc_license: false,
             },
             &tools,
             JobId(12),
