@@ -71,18 +71,7 @@ fn valid_colour(value: &str) -> Option<&'static str> {
 }
 
 fn format_size(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
+    crate::i18n::format_bytes(bytes)
 }
 
 fn format_local_time(epoch: i64) -> String {
@@ -108,7 +97,11 @@ fn format_local_time(epoch: i64) -> String {
 fn row_from_backup(backup: &Backup) -> BackupModel {
     BackupModel {
         path: backup.path.clone(),
-        when: format_local_time(backup.created),
+        when: format!(
+            "{} · {}",
+            crate::i18n::relative_time(backup.created),
+            format_local_time(backup.created)
+        ),
         what: match backup.kind {
             BackupKind::Full => player_message("Prefix and saves"),
             BackupKind::Saves => player_message("Saves only"),
@@ -158,7 +151,7 @@ fn slint_backups(rows: &[BackupModel]) -> ModelRc<BackupRow> {
             .map(|row| BackupRow {
                 path: row.path.to_string_lossy().into_owned().into(),
                 when: row.when.clone().into(),
-                what: crate::i18n::lookup("en", &row.what).into(),
+                what: crate::i18n::t(&row.what).into(),
                 size: row.size.clone().into(),
             })
             .collect::<Vec<_>>(),
@@ -230,6 +223,16 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
         .set_state_size(player_message("Calculating…").into());
     std::thread::spawn(move || {
         let profile = paths.profile(&id);
+        if !profile.prefix().exists() && !profile.game_data().exists() {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    window
+                        .global::<ProfilesView>()
+                        .set_state_size(player_message("Not created yet").into());
+                }
+            });
+            return;
+        }
         let bytes = tree_size(&profile.prefix()).saturating_add(tree_size(&profile.game_data()));
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
@@ -247,7 +250,7 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
 }
 
 fn player_message(text: &str) -> String {
-    crate::i18n::lookup("en", text)
+    crate::i18n::t(text)
 }
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
@@ -536,7 +539,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_status(player_message("A profile cannot be duplicated while a game or other exclusive task is running.").into());
                 return;
             }
-            let name = format!("{} copy", view.get_selected_name());
+            let name = crate::i18n::tf(
+                "{name} copy",
+                &[("name", view.get_selected_name().as_str())],
+            );
             *ask_duplicate.borrow_mut() = Some((id, name, with_state));
             view.set_confirm_restore(false);
             view.set_confirm_duplicate(true);
@@ -622,7 +628,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                             .min(100) as i32,
                     );
                     if *total == 0 {
-                        view.set_progress_text(format!("Working… {}", format_size(*done)).into());
+                        view.set_progress_text(
+                            crate::i18n::tf("Working… {size}", &[("size", &format_size(*done))])
+                                .into(),
+                        );
                     }
                 }
                 Event::Finished { job, outcome } => {

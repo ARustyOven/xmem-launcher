@@ -8,17 +8,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::app::AppContext;
 
 fn size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64;
-    for unit in ["KiB", "MiB", "GiB", "TiB"] {
-        value /= 1024.0;
-        if value < 1024.0 {
-            return format!("{value:.1} {unit}");
-        }
-    }
-    format!("{value:.1} PiB")
+    crate::i18n::format_bytes(bytes)
 }
 
 fn refresh(
@@ -52,9 +42,13 @@ fn refresh(
                     view.set_rows(ModelRc::new(VecModel::from(ui_rows)));
                     view.set_status(SharedString::default());
                 }
-                Err(error) => {
-                    view.set_status(format!("Could not measure storage: {error:#}").into())
-                }
+                Err(error) => view.set_status(
+                    crate::i18n::tf(
+                        "Could not measure storage: {error}",
+                        &[("error", &format!("{error:#}"))],
+                    )
+                    .into(),
+                ),
             }
         });
     });
@@ -77,7 +71,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         if jobs.busy() {
             if let Some(window) = weak.upgrade() {
                 window.global::<StorageView>().set_status(
-                    "Storage cleanup is unavailable while a build or game is running.".into(),
+                    crate::i18n::t(
+                        "Storage cleanup is unavailable while a build or game is running.",
+                    )
+                    .into(),
                 );
             }
             return;
@@ -101,7 +98,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
         let list = selected
             .iter()
-            .map(|row| format!("{} · {}\n{}", row.label, size(row.bytes), row.note))
+            .map(|row| {
+                format!(
+                    "{} · {}\n{}",
+                    crate::i18n::t(&row.label),
+                    size(row.bytes),
+                    crate::i18n::t(&row.note)
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n\n");
         if let Some(window) = weak.upgrade() {
@@ -125,7 +129,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let view = window.global::<StorageView>();
                 view.set_confirming(false);
                 view.set_status(
-                    "Storage cleanup is unavailable while a build or game is running.".into(),
+                    crate::i18n::t(
+                        "Storage cleanup is unavailable while a build or game is running.",
+                    )
+                    .into(),
                 );
             }
             return;
@@ -151,7 +158,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         if let Some(window) = weak.upgrade() {
             let view = window.global::<StorageView>();
             view.set_confirming(false);
-            view.set_status("Cleaning storage…".into());
+            view.set_status(crate::i18n::t("Cleaning storage…").into());
         }
         let weak = weak.clone();
         let paths = clean_paths.clone();
@@ -161,8 +168,11 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
                     let status = match result {
-                        Ok(bytes) => format!("Freed {}.", size(bytes)),
-                        Err(error) => format!("Could not clean storage: {error:#}"),
+                        Ok(bytes) => crate::i18n::tf("Freed {size}.", &[("size", &size(bytes))]),
+                        Err(error) => crate::i18n::tf(
+                            "Could not clean storage: {error}",
+                            &[("error", &format!("{error:#}"))],
+                        ),
                     };
                     window.global::<StorageView>().set_status(status.into());
                 }

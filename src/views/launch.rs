@@ -238,7 +238,7 @@ impl ProgressModel {
         self.steps
             .iter()
             .map(|s| ProgressStep {
-                label: match s.step {
+                label: crate::i18n::t(match s.step {
                     Step::Prerequisites => "Build tools",
                     Step::Source => "Source",
                     Step::Sdk => "Windows SDK",
@@ -251,13 +251,13 @@ impl ProgressModel {
                     Step::Shaders => "Shaders",
                     Step::Play => "Start game",
                     Step::Wineserver => "Wineserver",
-                }
+                })
                 .into(),
                 state: s.state,
                 done: s.done as i32,
                 total: s.total as i32,
                 note: if s.step == Step::Shaders && self.kind == Some(ProgressKind::Build) {
-                    "on first Play".into()
+                    crate::i18n::t("on first Play").into()
                 } else {
                     String::new().into()
                 },
@@ -271,9 +271,9 @@ impl ProgressModel {
 
 fn render(window: &AppWindow, model: &ProgressModel) {
     let ui = window.global::<LaunchView>();
-    ui.set_title(model.title.clone().into());
-    ui.set_subline(model.subline.clone().into());
-    ui.set_error(model.error.clone().into());
+    ui.set_title(crate::i18n::t(&model.title).into());
+    ui.set_subline(crate::i18n::t(&model.subline).into());
+    ui.set_error(crate::i18n::t(&model.error).into());
     ui.set_running(model.running);
     ui.set_failed(model.failed);
     ui.set_progress(model.progress);

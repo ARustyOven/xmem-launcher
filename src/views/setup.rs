@@ -228,9 +228,15 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                             update_game_checks(&view, &mut state.borrow_mut(), Some(game));
                         }
                         if dropped == 0 {
-                            view.set_notice("Settings imported successfully.".into());
+                            view.set_notice(crate::i18n::t("Settings imported successfully.").into());
                         } else {
-                            view.set_notice(format!("Settings imported. {dropped} unsupported or unsafe line(s) were skipped.").into());
+                            view.set_notice(
+                                crate::i18n::tf(
+                                    "Settings imported. {count} unsupported or unsafe line(s) were skipped.",
+                                    &[("count", &dropped.to_string())],
+                                )
+                                .into(),
+                            );
                         }
                         let selection = selection.borrow();
                         let (options, index) = make_proton_options(&selection.detected, &selection.selected);
@@ -240,7 +246,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                         state.borrow_mut().proton_usable = selected_usable(&ctx.paths, &selection.selected);
                         update_summary(&view, &ctx, &selection);
                     }
-                    Err(error) => view.set_notice(format!("Could not import settings: {error:#}").into()),
+                    Err(error) => view.set_notice(
+                        crate::i18n::tf("Could not import settings: {error}", &[("error", &format!("{error:#}"))]).into(),
+                    ),
                 }
             }
         });
@@ -284,7 +292,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         view.on_choose_proton_folder(move || {
             if let Some(path) = rfd::FileDialog::new().pick_folder() {
                 if !proton::is_proton(&path) {
-                    if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice("That folder is not a usable Proton. Choose a folder with executable files/bin/wine.".into()); }
+                    if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(crate::i18n::t("That folder is not a usable Proton. Choose a folder with executable files/bin/wine.").into()); }
                     return;
                 }
                 let install = proton::ProtonInstall { name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: path.clone(), origin: proton::ProtonOrigin::CompatTool, ge: None };
@@ -301,7 +309,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     view.set_proton_options(string_model(options));
                     view.set_proton_choice(index);
                     view.set_proton_usable(true);
-                    view.set_notice("Proton folder selected.".into());
+                    view.set_notice(crate::i18n::t("Proton folder selected.").into());
                     update_summary(&view, &ctx, &selected);
                 }
             }
@@ -328,12 +336,12 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     let view = window.global::<SetupView>();
                     view.set_proton_downloading(true);
                     view.set_download_progress(0);
-                    view.set_notice("Downloading and verifying GE-Proton…".into());
+                    view.set_notice(crate::i18n::t("Downloading and verifying GE-Proton…").into());
                 }
             } else if let Some(window) = weak.upgrade() {
                 window
                     .global::<SetupView>()
-                    .set_notice("Another job is already running.".into());
+                    .set_notice(crate::i18n::t("Another job is already running.").into());
             }
         });
     }
@@ -348,9 +356,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_missing_tools(string_model(missing.iter().cloned()));
                 view.set_yay_line(yay_install_line(&missing).into());
                 view.set_notice(if missing.is_empty() {
-                    "All required build tools are available.".into()
+                    crate::i18n::t("All required build tools are available.").into()
                 } else {
-                    "Some build tools are still missing.".into()
+                    crate::i18n::t("Some build tools are still missing.").into()
                 });
                 state.borrow_mut().missing_tools = missing;
             }
@@ -378,7 +386,13 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     view.get_game_dir().to_string().as_str(),
                 )
             {
-                view.set_notice(format!("Could not save your profile: {error:#}").into());
+                view.set_notice(
+                    crate::i18n::tf(
+                        "Could not save your profile: {error}",
+                        &[("error", &format!("{error:#}"))],
+                    )
+                    .into(),
+                );
                 return;
             }
             let next = match step {
@@ -428,7 +442,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
                 if let Some(window) = weak.upgrade() {
                     window.global::<SetupView>().set_notice(
-                        "APPIMAGE is unavailable. Run this launcher from its AppImage file.".into(),
+                        crate::i18n::t(
+                            "APPIMAGE is unavailable. Run this launcher from its AppImage file.",
+                        )
+                        .into(),
                     );
                 }
                 return;
@@ -446,13 +463,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     let view = window.global::<SetupView>();
                     view.set_busy(true);
                     view.set_notice(
-                        "Installing the desktop entry and copying the AppImage…".into(),
+                        crate::i18n::t("Installing the desktop entry and copying the AppImage…")
+                            .into(),
                     );
                 }
             } else if let Some(window) = weak.upgrade() {
                 window
                     .global::<SetupView>()
-                    .set_notice("Another job is already running.".into());
+                    .set_notice(crate::i18n::t("Another job is already running.").into());
             }
         });
     }
@@ -460,16 +478,16 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         let weak = weak.clone();
         view.on_run_portable(move || {
             let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
-                if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice("APPIMAGE is unavailable. Run this launcher from its AppImage file.".into()); }
+                if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(crate::i18n::t("APPIMAGE is unavailable. Run this launcher from its AppImage file.").into()); }
                 return;
             };
             match desktop::make_portable(&appimage) {
                 Ok(()) => if let Some(window) = weak.upgrade() {
                     let view = window.global::<SetupView>();
                     view.set_portable_restart(true);
-                    view.set_notice("Portable data folders are ready. Restart from this AppImage to continue.".into());
+                    view.set_notice(crate::i18n::t("Portable data folders are ready. Restart from this AppImage to continue.").into());
                 },
-                Err(error) => if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(format!("Could not enable portable mode: {error:#}").into()); },
+                Err(error) => if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(crate::i18n::tf("Could not enable portable mode: {error}", &[("error", &format!("{error:#}"))]).into()); },
             }
         });
     }
@@ -486,7 +504,13 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             let profile = match ctx.active_profile() {
                 Ok(profile) => profile,
                 Err(error) => {
-                    view.set_notice(format!("Could not load your profile: {error:#}").into());
+                    view.set_notice(
+                        crate::i18n::tf(
+                            "Could not load your profile: {error}",
+                            &[("error", &format!("{error:#}"))],
+                        )
+                        .into(),
+                    );
                     return;
                 }
             };
@@ -509,7 +533,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_notice(SharedString::default());
                 ctx.navigate(Page::Launch);
             } else {
-                view.set_notice("Another job is already running.".into());
+                view.set_notice(crate::i18n::t("Another job is already running.").into());
             }
             let _ = &selection;
         });
@@ -551,12 +575,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                         view.set_proton_choice(0);
                         view.set_proton_usable(true);
                         state_events.borrow_mut().proton_usable = true;
-                        view.set_notice("GE-Proton is ready.".into());
+                        view.set_notice(crate::i18n::t("GE-Proton is ready.").into());
                         update_summary(&view, &ctx, &selection);
                     }
-                    Outcome::Failed { message, .. } => view.set_notice(message.clone().into()),
+                    Outcome::Failed { message, .. } => {
+                        view.set_notice(crate::i18n::t(message).into())
+                    }
                     Outcome::Cancelled => {
-                        view.set_notice("GE-Proton download was cancelled.".into())
+                        view.set_notice(crate::i18n::t("GE-Proton download was cancelled.").into())
                     }
                 }
             }
@@ -565,11 +591,18 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_busy(false);
                 match outcome {
                     Outcome::Done => {
-                        view.set_notice("The launcher is installed. Continue with setup.".into());
+                        view.set_notice(
+                            crate::i18n::t("The launcher is installed. Continue with setup.")
+                                .into(),
+                        );
                         view.set_step(WizardStep::Game.number());
                     }
-                    Outcome::Failed { message, .. } => view.set_notice(message.clone().into()),
-                    Outcome::Cancelled => view.set_notice("Installation was cancelled.".into()),
+                    Outcome::Failed { message, .. } => {
+                        view.set_notice(crate::i18n::t(message).into())
+                    }
+                    Outcome::Cancelled => {
+                        view.set_notice(crate::i18n::t("Installation was cancelled.").into())
+                    }
                 }
             }
             Event::Finished { job, outcome } if Some(*job) == *build_job.borrow() => {
@@ -579,17 +612,18 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     ctx.prefs.borrow_mut().set_up = true;
                     if let Err(error) = ctx.save_prefs() {
                         view.set_notice(
-                            format!(
-                                "Build succeeded, but setup status could not be saved: {error:#}"
+                            crate::i18n::tf(
+                                "Build succeeded, but setup status could not be saved: {error}",
+                                &[("error", &format!("{error:#}"))],
                             )
                             .into(),
                         );
                     }
                 } else if let Outcome::Failed { message, .. } = outcome {
-                    view.set_notice(message.clone().into());
+                    view.set_notice(crate::i18n::t(message).into());
                     ctx.navigate(Page::Setup);
                 } else {
-                    view.set_notice("The build was cancelled.".into());
+                    view.set_notice(crate::i18n::t("The build was cancelled.").into());
                     ctx.navigate(Page::Setup);
                 }
             }
@@ -602,7 +636,7 @@ fn make_proton_options(
     detected: &[proton::ProtonInstall],
     selected: &ProtonChoice,
 ) -> (Vec<String>, i32) {
-    let mut options = vec!["Latest GE-Proton (recommended)".into()];
+    let mut options = vec![crate::i18n::t("Latest GE-Proton (recommended)")];
     options.extend(proton_options(detected));
     let index = match selected {
         ProtonChoice::LatestGe => 0,
@@ -619,9 +653,9 @@ fn proton_options(detected: &[proton::ProtonInstall]) -> Vec<String> {
         .iter()
         .map(|item| {
             if item.warns() {
-                format!(
-                    "{} — Not GE-Proton: it may lack the wineserver fixes VIctory needs.",
-                    item.name
+                crate::i18n::tf(
+                    "{name} — Not GE-Proton: it may lack the wineserver fixes VIctory needs.",
+                    &[("name", &item.name)],
                 )
             } else {
                 item.name.clone()
@@ -680,23 +714,24 @@ fn update_summary(view: &SetupView, ctx: &AppContext, selection: &Selection) {
             let text = view.get_game_dir().to_string();
             (!text.is_empty()).then_some(text)
         })
-        .unwrap_or_else(|| "Not selected".into());
+        .unwrap_or_else(|| crate::i18n::t("Not selected"));
     let proton = match &selection.selected {
         ProtonChoice::LatestGe => proton::newest_managed(&ctx.paths)
             .map(|p| p.name)
-            .unwrap_or_else(|| "Latest GE-Proton (download required)".into()),
+            .unwrap_or_else(|| crate::i18n::t("Latest GE-Proton (download required)")),
         ProtonChoice::Path { path } => path.display().to_string(),
     };
     let prefs = ctx.prefs.borrow();
-    let source = format!(
-        "{} · {}{}",
-        prefs.upstream.url,
-        prefs.upstream.branch,
-        prefs
-            .pin
-            .as_deref()
-            .map(|pin| format!(" · pinned {pin}"))
-            .unwrap_or_default()
+    let pin = prefs.pin.as_deref().map_or_else(String::new, |pin| {
+        crate::i18n::tf(" · pinned {pin}", &[("pin", pin)])
+    });
+    let source = crate::i18n::tf(
+        "{repo} · {branch}{pin}",
+        &[
+            ("repo", &prefs.upstream.url),
+            ("branch", &prefs.upstream.branch),
+            ("pin", &pin),
+        ],
     );
     view.set_game_summary(game.into());
     view.set_proton_summary(proton.into());

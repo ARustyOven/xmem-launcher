@@ -233,8 +233,14 @@ impl ProfileStore<'_> {
     }
 
     pub fn ensure_default(&self) -> Result<Profile> {
-        let mut profiles = self.list()?;
-        if let Some(profile) = profiles.drain(..).next() {
+        let profiles = self.list()?;
+        if let Some(profile) = profiles
+            .iter()
+            .find(|profile| profile.id.as_str() == "default")
+        {
+            return Ok(profile.clone());
+        }
+        if let Some(profile) = profiles.into_iter().next() {
             return Ok(profile);
         }
         let id = ProfileId::default_id();
@@ -420,6 +426,19 @@ mod store_tests {
             1
         );
         assert!(store.delete(&first.id).is_err());
+    }
+
+    #[test]
+    fn ensure_default_prefers_default_then_first_profile_by_name() {
+        let home = TempHome::new();
+        let store = store(&home);
+        store.create("Zulu").unwrap();
+        let couch = store.create("Couch").unwrap();
+        assert_eq!(store.ensure_default().unwrap().id, couch.id);
+
+        let default = Profile::new(ProfileId::default_id(), "Player 1");
+        store.save(&default).unwrap();
+        assert_eq!(store.ensure_default().unwrap().id, ProfileId::default_id());
     }
 
     #[test]

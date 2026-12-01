@@ -2,8 +2,84 @@
 //! to the translation. `es` and `pt-BR` ship with the launcher; a missing string falls back to English.
 pub const LANGUAGES: &[&str] = &["en", "es", "pt-BR"];
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+thread_local! {
+    static ACTIVE_LANGUAGE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Set the process-wide UI language used by Rust-built messages.
+pub fn set_language(language: &str) {
+    ACTIVE_LANGUAGE.with(|active| *active.borrow_mut() = language.to_owned());
+}
+
+fn active_language() -> String {
+    ACTIVE_LANGUAGE.with(|active| {
+        let language = active.borrow();
+        if language.is_empty() {
+            "en".to_owned()
+        } else {
+            language.clone()
+        }
+    })
+}
+
+/// Translate an English source string using the active UI language.
+pub fn t(source: &str) -> String {
+    lookup(&active_language(), source)
+}
+
+/// Translate a template and fill its named placeholders.
+pub fn tf(template: &str, values: &[(&str, &str)]) -> String {
+    values
+        .iter()
+        .fold(t(template), |text, (name, value)| fill(&text, name, value))
+}
+
+/// A compact relative timestamp, localised through the same source-key table as the UI.
+pub fn relative_time(epoch_seconds: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let elapsed = now.saturating_sub(epoch_seconds).max(0) as u64;
+    let (template, amount) = if elapsed < 60 {
+        ("just now", 0)
+    } else if elapsed < 3_600 {
+        ("{n} minutes ago", elapsed / 60)
+    } else if elapsed < 86_400 {
+        ("{n} hours ago", elapsed / 3_600)
+    } else if elapsed < 2_592_000 {
+        ("{n} days ago", elapsed / 86_400)
+    } else {
+        ("{n} months ago", elapsed / 2_592_000)
+    };
+    if amount == 0 {
+        t(template)
+    } else {
+        tf(template, &[("n", &amount.to_string())])
+    }
+}
+
+/// Human-readable byte size using translated units and source templates.
+pub fn format_bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        return tf("{n} B", &[("n", &bytes.to_string())]);
+    }
+    let mut value = bytes as f64;
+    for unit in ["KB", "MB", "GB", "TB"] {
+        value /= 1024.0;
+        if value < 1024.0 {
+            return tf(
+                "{n} {unit}",
+                &[("n", &format!("{value:.1}")), ("unit", unit)],
+            );
+        }
+    }
+    tf("{n} PiB", &[("n", &format!("{value:.1}"))])
+}
 
 fn table(language: &str) -> Option<&'static HashMap<String, String>> {
     static ES: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -46,10 +122,12 @@ fn language_from_locale(locale: &str) -> String {
 
 /// Use the saved preference when present; otherwise follow the system locale.
 pub fn initial(prefs_language: Option<&str>) -> String {
-    match prefs_language {
+    let language = match prefs_language {
         Some(language) if LANGUAGES.contains(&language) => language.to_owned(),
         _ => detect(),
-    }
+    };
+    set_language(&language);
+    language
 }
 
 /// `fill("{n} commits", "n", "3")`.
@@ -108,6 +186,20 @@ mod tests {
     }
 
     #[test]
+    fn active_translation_and_formatters_use_the_selected_language() {
+        set_language("es");
+        assert_eq!(t("just now"), "ahora mismo");
+        assert_eq!(tf("{n} minutes ago", &[("n", "3")]), "hace 3 minutos");
+        assert_eq!(format_bytes(0), "0 B");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert_eq!(relative_time(now), "ahora mismo");
+        set_language("en");
+    }
+
+    #[test]
     fn locale_mapping_is_pure_and_initial_prefers_a_supported_preference() {
         assert_eq!(language_from_locale("es_UY.UTF-8"), "es");
         assert_eq!(language_from_locale("pt_BR"), "pt-BR");
@@ -136,7 +228,28 @@ mod tests {
                         rest = &rest[start + "Locale.t(\"".len()..];
                         let Some(end) = rest.find('"') else { break };
                         let key = &rest[..end];
-                        if !translations.contains_key(key) {
+                        if !key.is_empty() && !translations.contains_key(key) {
+                            missing.push(key.to_owned());
+                        }
+                        rest = &rest[end + 1..];
+                    }
+                }
+            }
+            let rust = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+            for entry in walkdir(&rust) {
+                let source = std::fs::read_to_string(entry).unwrap();
+                for marker in [
+                    "i18n::t(\"",
+                    "i18n::tf(\"",
+                    "shared(\"",
+                    "player_message(\"",
+                ] {
+                    let mut rest = source.as_str();
+                    while let Some(start) = rest.find(marker) {
+                        rest = &rest[start + marker.len()..];
+                        let Some(end) = rest.find('"') else { break };
+                        let key = &rest[..end];
+                        if !key.is_empty() && !translations.contains_key(key) {
                             missing.push(key.to_owned());
                         }
                         rest = &rest[end + 1..];
@@ -146,6 +259,26 @@ mod tests {
             missing.sort_unstable();
             missing.dedup();
             println!("{language} missing keys: {missing:?}");
+            assert!(
+                missing.is_empty(),
+                "{language} is missing translations: {missing:?}"
+            );
         }
+    }
+
+    fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut files = Vec::new();
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(path) = pending.pop() {
+            for entry in std::fs::read_dir(path).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files
     }
 }

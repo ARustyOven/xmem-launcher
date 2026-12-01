@@ -191,7 +191,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 }
                 Err(error) => window
                     .global::<SettingsView>()
-                    .set_message(error.to_string().into()),
+                    .set_message(crate::i18n::t(&error.to_string()).into()),
             }
         }
     });
@@ -213,7 +213,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             if reset_ctx.profiles().save(&profile).is_ok() {
                 window
                     .global::<SettingsView>()
-                    .set_message("Settings reset to upstream defaults.".into());
+                    .set_message(crate::i18n::t("Settings reset to upstream defaults.").into());
             }
             set_rows(&window, &reset_ctx);
         }
@@ -236,7 +236,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             window.global::<SettingsView>().set_message(
                 result
                     .err()
-                    .map_or_else(String::new, |e| e.to_string())
+                    .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()))
                     .into(),
             );
             if saved {
@@ -264,7 +264,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             window.global::<SettingsView>().set_message(
                 result
                     .err()
-                    .map_or_else(String::new, |e| e.to_string())
+                    .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()))
                     .into(),
             );
             if saved {
@@ -308,7 +308,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let browse_ctx = ctx.clone();
     view.on_proton_browse(move || {
         let path = rfd::FileDialog::new()
-            .set_title("Choose a Proton folder")
+            .set_title(crate::i18n::t("Choose a Proton folder"))
             .pick_folder();
         if let Some(path) = path {
             if crate::proton::is_proton(&path) {
@@ -317,9 +317,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     let _ = browse_ctx.profiles().save(&p);
                 }
             } else if let Some(window) = weak_browse.upgrade() {
-                window
-                    .global::<SettingsView>()
-                    .set_message("This folder is not a Proton (it has no files/bin/wine).".into());
+                window.global::<SettingsView>().set_message(
+                    crate::i18n::t("This folder is not a Proton (it has no files/bin/wine).")
+                        .into(),
+                );
             }
         }
     });
@@ -329,7 +330,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         if let Some(window) = weak.upgrade() {
             window
                 .global::<SettingsView>()
-                .set_update_status("Checking for GE-Proton…".into());
+                .set_update_status(crate::i18n::t("Checking for GE-Proton…").into());
         }
         let paths = check_ctx.paths.clone();
         let sink = check_ctx.sink.clone();
@@ -342,9 +343,15 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     .as_ref()
                     .is_some_and(|p| p.ge.is_some_and(|v| v >= release.version))
                 {
-                    format!("{} is the newest.", release.version.name())
+                    crate::i18n::tf(
+                        "{version} is the newest.",
+                        &[("version", &release.version.name())],
+                    )
                 } else {
-                    format!("{} is available.", release.version.name())
+                    crate::i18n::tf(
+                        "{version} is available.",
+                        &[("version", &release.version.name())],
+                    )
                 };
                 sink.send(Event::Line { job, text });
                 if cancel.is_cancelled() {
@@ -370,8 +377,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.on_source_save(move |url, branch| {
         if source_ctx.jobs.busy() {
             if let Some(w) = source_ctx.window.upgrade() {
-                w.global::<SettingsView>()
-                    .set_message("Source cannot change while a build or play is running.".into());
+                w.global::<SettingsView>().set_message(
+                    crate::i18n::t("Source cannot change while a build or play is running.").into(),
+                );
             }
             return;
         }
@@ -409,9 +417,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         } else {
             Some(language.to_string())
         };
+        let active_language = if language.is_empty() {
+            crate::i18n::detect()
+        } else {
+            language.to_string()
+        };
+        crate::i18n::set_language(&active_language);
         let _ = lang_ctx.save_prefs();
         if let Some(window) = lang_weak.upgrade() {
-            window.global::<Locale>().set_language(language);
+            window
+                .global::<Locale>()
+                .set_language(active_language.into());
         }
     });
     let update_ctx = ctx.clone();
@@ -419,7 +435,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.on_check_updates(move || {
         if let Some(w) = update_weak.upgrade() {
             w.global::<SettingsView>()
-                .set_update_status("Checking for launcher updates…".into());
+                .set_update_status(crate::i18n::t("Checking for launcher updates…").into());
         }
         let channel = update_ctx.prefs.borrow().channel;
         let language = update_ctx
@@ -446,8 +462,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = weak.upgrade() {
                         w.global::<SettingsView>().set_launcher_tag("".into());
-                        w.global::<SettingsView>()
-                            .set_update_status("You have the newest version.".into());
+                        w.global::<SettingsView>().set_update_status(
+                            crate::i18n::t("You have the newest version.").into(),
+                        );
                     }
                 });
             }
@@ -455,7 +472,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let message = error.to_string();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = weak.upgrade() {
-                        w.global::<SettingsView>().set_update_status(message.into());
+                        w.global::<SettingsView>()
+                            .set_update_status(crate::i18n::t(&message).into());
                     }
                 });
             }
@@ -499,7 +517,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         {
             w.global::<SettingsView>().set_launcher_update_busy(false);
             w.global::<SettingsView>()
-                .set_update_status("A job is already running.".into());
+                .set_update_status(crate::i18n::t("A job is already running.").into());
         }
     });
     let rollback_ctx = ctx.clone();
@@ -508,7 +526,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         if let Err(e) = crate::update::rollback() {
             if let Some(w) = rollback_weak.upgrade() {
                 w.global::<SettingsView>()
-                    .set_update_status(e.to_string().into());
+                    .set_update_status(crate::i18n::t(&e.to_string()).into());
             }
         } else {
             let _ = rollback_ctx;
@@ -535,8 +553,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             w.global::<SettingsView>().set_message(
                 result
                     .map_or_else(
-                        |e| e.to_string(),
-                        |_| "Restart Steam to see the tile.".into(),
+                        |e| crate::i18n::t(&e.to_string()),
+                        |_| crate::i18n::t("Restart Steam to see the tile."),
                     )
                     .into(),
             );
@@ -567,8 +585,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 result
                     .as_ref()
                     .map_or_else(
-                        |e| e.to_string(),
-                        |_| "Applications menu entry updated.".into(),
+                        |e| crate::i18n::t(&e.to_string()),
+                        |_| crate::i18n::t("Applications menu entry updated."),
                     )
                     .into(),
             );
@@ -587,7 +605,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 if let Event::LauncherUpdateAvailable { tag } = event {
                     let view = window.global::<SettingsView>();
                     view.set_launcher_tag(tag.clone().into());
-                    view.set_update_status("A launcher update is available.".into());
+                    view.set_update_status(
+                        crate::i18n::t("A launcher update is available.").into(),
+                    );
                 }
                 if let Event::Progress { job, done, total } = event
                     && update_job.get() == Some(*job)
@@ -604,18 +624,20 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     match outcome {
                         Outcome::Done => {
                             if let Err(error) = crate::update::restart() {
-                                view.set_update_status(error.to_string().into());
+                                view.set_update_status(crate::i18n::t(&error.to_string()).into());
                             }
                         }
                         Outcome::Failed { message, .. } => {
-                            view.set_update_status(message.clone().into())
+                            view.set_update_status(crate::i18n::t(message).into())
                         }
-                        Outcome::Cancelled => view.set_update_status("Update cancelled.".into()),
+                        Outcome::Cancelled => {
+                            view.set_update_status(crate::i18n::t("Update cancelled.").into())
+                        }
                     }
                 }
                 if let Event::Line { text, .. } = event {
                     let view = window.global::<SettingsView>();
-                    view.set_update_status(text.clone().into());
+                    view.set_update_status(crate::i18n::t(text).into());
                     view.set_download_available(text.ends_with(" is available."));
                 }
                 if let Event::Progress { done, total, .. } = event {
@@ -635,7 +657,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 {
                     window
                         .global::<SettingsView>()
-                        .set_update_status(message.into());
+                        .set_update_status(crate::i18n::t(message).into());
                 }
             }
         }
@@ -664,9 +686,12 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     }));
     refresh_steam(window, ctx);
     let proton_label = match ctx.active_profile().map(|p| p.proton) {
-        Ok(ProtonChoice::LatestGe) => "Latest GE-Proton is selected.".to_string(),
-        Ok(ProtonChoice::Path { path }) => format!("{} is selected.", path.display()),
-        Err(_) => "Choose a Proton for this profile.".into(),
+        Ok(ProtonChoice::LatestGe) => crate::i18n::t("Latest GE-Proton is selected."),
+        Ok(ProtonChoice::Path { path }) => crate::i18n::tf(
+            "{path} is selected.",
+            &[("path", &path.display().to_string())],
+        ),
+        Err(_) => crate::i18n::t("Choose a Proton for this profile."),
     };
     view.set_proton_status(proton_label.into());
     view.set_proton_choice(
@@ -682,24 +707,21 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         .unwrap_or_default();
     let detected: Vec<ProtonRow> = crate::proton::detect(&ctx.paths, &home)
         .into_iter()
-        .map(|p| ProtonRow {
-            path: p.path.to_string_lossy().into_owned().into(),
-            label: format!(
-                "{} · {}",
-                p.name,
-                match p.origin {
+        .map(|p| {
+            let origin = crate::i18n::t(match p.origin {
                     crate::proton::ProtonOrigin::Managed => "Launcher",
                     crate::proton::ProtonOrigin::CompatTool => "Steam compatibility tool",
                     crate::proton::ProtonOrigin::SteamApp => "Steam",
-                }
-            )
-            .into(),
-            warning: if p.warns() {
-                "Not GE-Proton 11-15 or newer: it may lack the wineserver fixes VIctory needs."
-                    .into()
-            } else {
-                "".into()
-            },
+                });
+            ProtonRow {
+                path: p.path.to_string_lossy().into_owned().into(),
+                label: crate::i18n::tf("{name} · {origin}", &[("name", &p.name), ("origin", &origin)]).into(),
+                warning: if p.warns() {
+                    crate::i18n::t("Not GE-Proton 11-15 or newer: it may lack the wineserver fixes VIctory needs.").into()
+                } else {
+                    "".into()
+                },
+            }
         })
         .collect();
     view.set_protons(ModelRc::new(VecModel::from(detected)));

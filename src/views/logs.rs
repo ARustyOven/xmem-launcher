@@ -7,18 +7,7 @@ use crate::app::AppContext;
 use crate::events::Event;
 
 fn human_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let units = ["KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64;
-    for unit in units {
-        value /= 1024.0;
-        if value < 1024.0 {
-            return format!("{value:.1} {unit}");
-        }
-    }
-    format!("{value:.1} PiB")
+    crate::i18n::format_bytes(bytes)
 }
 
 fn refresh(weak: slint::Weak<AppWindow>, paths: crate::paths::Paths) {
@@ -38,7 +27,12 @@ fn refresh(weak: slint::Weak<AppWindow>, paths: crate::paths::Paths) {
                         .map(|log| LogRow {
                             key: log.path.to_string_lossy().into_owned().into(),
                             title: friendly_title(&log.title).into(),
-                            when: local_time(log.modified).into(),
+                            when: format!(
+                                "{} · {}",
+                                crate::i18n::relative_time(log.modified),
+                                local_time(log.modified)
+                            )
+                            .into(),
                             size: human_size(log.bytes).into(),
                         })
                         .collect();
@@ -58,7 +52,13 @@ fn refresh(weak: slint::Weak<AppWindow>, paths: crate::paths::Paths) {
                         view.invoke_select(next.into());
                     }
                 }
-                Err(error) => view.set_status(format!("Could not load logs: {error:#}").into()),
+                Err(error) => view.set_status(
+                    crate::i18n::tf(
+                        "Could not load logs: {error}",
+                        &[("error", &format!("{error:#}"))],
+                    )
+                    .into(),
+                ),
             }
         });
     });
@@ -74,14 +74,14 @@ fn friendly_title(raw: &str) -> String {
         "build" => "Build",
         "play" => "Play",
         "shaders" => "Shaders",
-        "launcher" => "Launcher",
+        "launcher" | "update" => "Launcher update",
+        "proton" => "Proton download",
         "backup" => "Backup",
+        "restore" => "Restore",
         _ => "Log",
     };
-    profile.map_or_else(
-        || label.to_owned(),
-        |profile| format!("{label} · {profile}"),
-    )
+    let label = crate::i18n::t(label);
+    profile.map_or_else(|| label.clone(), |profile| format!("{label} · {profile}"))
 }
 
 fn local_time(seconds: i64) -> String {
@@ -120,9 +120,13 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     let view = window.global::<LogsView>();
                     match result {
                         Ok(text) => view.set_output(text.into()),
-                        Err(error) => {
-                            view.set_output(format!("Could not read log: {error:#}").into())
-                        }
+                        Err(error) => view.set_output(
+                            crate::i18n::tf(
+                                "Could not read log: {error}",
+                                &[("error", &format!("{error:#}"))],
+                            )
+                            .into(),
+                        ),
                     }
                 }
             });
@@ -147,15 +151,21 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         if let Some(window) = weak.upgrade() {
             window
                 .global::<LogsView>()
-                .set_status("Saving logs…".into());
+                .set_status(crate::i18n::t("Saving logs…").into());
         }
         std::thread::spawn(move || {
             let result = crate::logbook::save_all(&paths, &destination);
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
                     let message = match result {
-                        Ok(()) => format!("Saved logs to {}", destination.display()),
-                        Err(error) => format!("Could not save logs: {error:#}"),
+                        Ok(()) => crate::i18n::tf(
+                            "Saved logs to {path}",
+                            &[("path", &destination.display().to_string())],
+                        ),
+                        Err(error) => crate::i18n::tf(
+                            "Could not save logs: {error}",
+                            &[("error", &format!("{error:#}"))],
+                        ),
                     };
                     window.global::<LogsView>().set_status(message.into());
                 }

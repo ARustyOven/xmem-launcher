@@ -21,7 +21,7 @@ pub(crate) fn update_release() -> &'static Mutex<Option<crate::update::Release>>
 }
 
 fn shared(value: impl Into<String>) -> slint::SharedString {
-    value.into().into()
+    crate::i18n::t(&value.into()).into()
 }
 
 fn update(window: &AppWindow, ctx: &AppContext) {
@@ -77,12 +77,22 @@ fn update(window: &AppWindow, ctx: &AppContext) {
     let sha_line = if sha.is_empty() {
         String::new()
     } else {
-        format!("Build {sha} · {console} · {resolution}")
+        crate::i18n::tf(
+            "Build {sha} · {console} · {resolution}",
+            &[
+                ("sha", &sha),
+                ("console", &console),
+                ("resolution", &resolution),
+            ],
+        )
     };
     let line = if !sha_line.is_empty() {
         sha_line
     } else {
-        format!("{console} · {resolution}")
+        crate::i18n::tf(
+            "{console} · {resolution}",
+            &[("console", &console), ("resolution", &resolution)],
+        )
     };
     ui.set_build_sha(shared(sha));
     ui.set_subline(shared(line));
@@ -93,7 +103,10 @@ fn update(window: &AppWindow, ctx: &AppContext) {
             ui.set_game_status(shared(if missing.is_empty() {
                 short_path(dir)
             } else {
-                format!("{} · missing {}", short_path(dir), missing.join(", "))
+                crate::i18n::tf(
+                    "{path} · missing {files}",
+                    &[("path", &short_path(dir)), ("files", &missing.join(", "))],
+                )
             }));
         }
         None => {
@@ -103,8 +116,11 @@ fn update(window: &AppWindow, ctx: &AppContext) {
     }
     let (proton_name, proton_warn) = match &profile.proton {
         ProtonChoice::LatestGe => match crate::proton::newest_managed(&ctx.paths) {
-            Some(p) => (format!("{}, managed by the launcher", p.name), p.warns()),
-            None => ("No GE-Proton installed".into(), true),
+            Some(p) => (
+                crate::i18n::tf("{name}, managed by the launcher", &[("name", &p.name)]),
+                p.warns(),
+            ),
+            None => (crate::i18n::t("No GE-Proton installed"), true),
         },
         ProtonChoice::Path { path } => {
             let installs = crate::proton::detect(
@@ -126,7 +142,12 @@ fn update(window: &AppWindow, ctx: &AppContext) {
     let backups = crate::backups::list(&ctx.paths, &profile.id).unwrap_or_default();
     let backup_text = backups
         .first()
-        .map(|b| format!("{} · {}", profile.name, relative_time(b.created)))
+        .map(|b| {
+            crate::i18n::tf(
+                "{name} · {time}",
+                &[("name", &profile.name), ("time", &relative_time(b.created))],
+            )
+        })
         .unwrap_or_else(|| "No backup yet".into());
     ui.set_backup_status(shared(backup_text));
     let prefs = ctx.prefs.borrow();
@@ -236,9 +257,12 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
                     let count = state.behind.len();
                     ui.set_feed_heading(shared(count.to_string()));
                     ui.set_feed_note(shared(if pinned {
-                        format!("{repo} · pinned")
+                        crate::i18n::tf("{repo} · pinned", &[("repo", &repo)])
                     } else {
-                        format!("{repo} · {branch} · checked just now")
+                        crate::i18n::tf(
+                            "{repo} · {branch} · checked just now",
+                            &[("repo", &repo), ("branch", &branch)],
+                        )
                     }));
                     ui.set_update_target(shared(
                         state
@@ -309,7 +333,10 @@ fn feed_row(c: &Commit, installed: bool, language: &str) -> FeedRow {
     let detail = if installed {
         installed_detail(c, language)
     } else {
-        format!("{} · {}", c.author, relative_time(c.time))
+        crate::i18n::tf(
+            "{author} · {time}",
+            &[("author", &c.author), ("time", &relative_time(c.time))],
+        )
     };
     FeedRow {
         sha: shared(c.short()),
@@ -415,7 +442,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         {
             w.global::<HomeView>().set_launcher_update_busy(false);
             w.global::<HomeView>()
-                .set_launcher_update_status("A job is already running.".into());
+                .set_launcher_update_status(crate::i18n::t("A job is already running.").into());
         }
     });
     let weak = window.as_weak();
@@ -454,7 +481,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             && let Some(w) = weak.upgrade()
         {
             w.global::<HomeView>()
-                .set_feed_error("A job is already running.".into());
+                .set_feed_error(crate::i18n::t("A job is already running.").into());
         }
     });
     let weak = window.as_weak();
@@ -511,7 +538,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     crate::events::Outcome::Done => {
                         if let Err(e) = crate::update::restart() {
                             w.global::<HomeView>()
-                                .set_launcher_update_status(e.to_string().into());
+                                .set_launcher_update_status(crate::i18n::t(&e.to_string()).into());
                         }
                     }
                     crate::events::Outcome::Failed { message, .. } => w
@@ -519,7 +546,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                         .set_launcher_update_status(message.clone().into()),
                     crate::events::Outcome::Cancelled => w
                         .global::<HomeView>()
-                        .set_launcher_update_status("Update cancelled.".into()),
+                        .set_launcher_update_status(crate::i18n::t("Update cancelled.").into()),
                 }
             }
         }
@@ -532,8 +559,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 match outcome {
                     crate::events::Outcome::Failed { .. } => {
                         if let Some(w) = weak.upgrade() {
-                            w.global::<HomeView>()
-                                .set_feed_error("Could not check for new commits".into());
+                            w.global::<HomeView>().set_feed_error(
+                                crate::i18n::t("Could not check for new commits").into(),
+                            );
                         }
                     }
                     _ => read_feed(context.clone(), weak.clone()),
@@ -567,26 +595,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
 }
 
 pub fn relative_time(unix: i64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let seconds = now.saturating_sub(unix).max(0);
-    if seconds < 60 {
-        "just now".into()
-    } else if seconds < 3600 {
-        format!("{} minutes ago", seconds / 60)
-    } else if seconds < 86_400 {
-        format!(
-            "{} hour{} ago",
-            seconds / 3600,
-            if seconds / 3600 == 1 { "" } else { "s" }
-        )
-    } else if seconds < 2_592_000 {
-        format!("{} days ago", seconds / 86_400)
-    } else {
-        format!("{} months ago", seconds / 2_592_000)
-    }
+    crate::i18n::relative_time(unix)
 }
 
 #[cfg(test)]
