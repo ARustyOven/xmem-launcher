@@ -1,5 +1,3 @@
-# xmem Launcher: its own workspace, so it can leave this repository for one of its own later
-# (the root workspace excludes it). Build it from launcher/: `cargo run --locked`.
 [workspace]
 members = ["ui"]
 

@@ -1,0 +1,66 @@
+# xmem Launcher
+
+A Linux launcher for [VIctory-xmem](https://github.com/lobomfz/VIctory-xmem). Point it at your own game dump and it
+builds the emulator from upstream (Mesa, vkd3d-proton and VIctory, through the project's own `setup.sh`), picks a
+GE-Proton, and plays. It ships as a single AppImage.
+
+- **Builds from upstream `main`.** Home shows the new commits. Update with one click, or pin a commit to roll back.
+- **Profiles.** Each profile has its own Proton prefix, saves and settings. The build is shared by every profile.
+- **Backups.** Back up and restore a profile's prefix and saves, or export a backup as a file.
+- **Settings.** The common `run.conf` switches have their own controls, and anything else goes in Advanced. The
+  launcher writes `run.conf` for you.
+- **GE-Proton.** Downloads the latest GE-Proton (11-15 or newer has the wineserver fixes VIctory needs) or uses one
+  you already have.
+- **Steam and desktop.** Add a profile to Steam as a non-Steam game, or add the launcher to your applications menu.
+- **Also:** controller navigation, build and game logs you can save as a zip, storage clean-up, and English,
+  Spanish and Brazilian Portuguese.
+- **Updates itself** from this repository's releases, on the stable or nightly channel.
+
+Nothing from the game is ever uploaded or committed. The launcher reads your dump where it is.
+
+## Install and play
+
+Download `xmem-launcher-vX.Y.Z-x86_64.AppImage` from [Releases](../../releases), make it executable, and run it.
+On first launch, choose:
+
+- **Install:** copies the AppImage to `~/.local/share/xmem-launcher/` and adds it to your applications menu.
+  Data lives in `~/.local/share/xmem-launcher/` and caches in `~/.cache/xmem-launcher/`. Both follow
+  `XDG_DATA_HOME` and `XDG_CACHE_HOME`.
+- **Run portable:** keeps everything in an `XmemLauncher/` folder beside the AppImage.
+
+The first build needs the Arch-family build tools the setup step lists (Mesa and vkd3d-proton are built from
+source). Arch and its derivatives are the supported hosts for now.
+
+## Build from source
+
+Install Rust 1.98.1 (`rust-toolchain.toml` pins it) and the Slint build dependencies (fontconfig, freetype,
+libxkbcommon, Wayland/X11 and libudev headers), then:
+
+```sh
+cargo run --locked
+```
+
+- `cargo run -- --self-check` checks that the launcher starts, without opening a window.
+- `XMEM_LAUNCHER_HOME=$(mktemp -d) cargo run -- --screenshot <page> out.png [WxH]` renders a page to a PNG off
+  screen. The pages are home, settings, profiles, logs, setup and launch.
+- `packaging/appimage.sh --out dist` builds the AppImage.
+
+Run the same checks as CI before sending a change:
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+[RELEASING.md](RELEASING.md) covers tagging, nightlies and release signing. [AGENTS.md](AGENTS.md) holds the
+project's rules for contributors, and [docs/](docs/) has the UI kit and the history of how this was built.
+
+## Credits
+
+Modelled on [Longshot Launcher](https://git.magicbean.dev/MagicBeanDev/LongshotLauncher) (GPL-3.0-or-later). Files
+ported from it say so.
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
 # xmem Launcher UI kit
 
-Shared Slint controls live in `launcher/ui/widgets.slint`. Use these components across screens so controls keep the dimensions, colours and interaction states in `ui-audit.md` §1. Palette colours and dimension tokens come from `Ink`.
+Shared Slint controls live in `ui/widgets.slint`. Use these components across screens so controls keep the dimensions, colours and interaction states in `history/ui-audit.md` §1. Palette colours and dimension tokens come from `Ink`.
 
 ## Type and spacing
 

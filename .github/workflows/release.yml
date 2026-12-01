@@ -1,91 +1,78 @@
-name: xmem Launcher
+name: Release
 
+# Stable: push a vX.Y.Z tag that matches Cargo.toml, or run this workflow with "stable" (it tags v<Cargo.toml version>).
+# Nightly: every day at 05:17 UTC when main changed since the last nightly, or run this workflow with "nightly".
 on:
-  pull_request:
-    paths:
-      - launcher/**
   push:
-    paths:
-      - launcher/**
     tags:
       - 'v*'
   schedule:
     - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Which release to cut from the selected branch
+        type: choice
+        options: [nightly, stable]
+        default: nightly
 
 permissions:
   contents: read
 
 concurrency:
-  group: launcher-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  checks:
-    name: Format, lint, and test
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Install Slint and gilrs build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential pkg-config libudev-dev libfontconfig1-dev libfreetype6-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev \
-            libxrandr-dev libxrender-dev libxfixes-dev libxext-dev \
-            libegl1-mesa-dev libgl1-mesa-dev
-      - name: Install pinned Rust toolchain
-        run: |
-          rustup toolchain install 1.98.1 --profile minimal
-          rustup component add --toolchain 1.98.1 rustfmt clippy
-      - name: Check formatting
-        working-directory: launcher
-        run: cargo fmt --all -- --check
-      - name: Run Clippy
-        working-directory: launcher
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Run tests
-        working-directory: launcher
-        run: cargo test --locked
-
-  nightly-change:
-    name: Check for launcher changes since last nightly
-    if: github.event_name == 'schedule'
+  plan:
+    name: Decide the release tag
     runs-on: ubuntu-22.04
     outputs:
-      changed: ${{ steps.changes.outputs.changed }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Check out full history and tags
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Compare launcher changes
-        id: changes
+      - name: Determine release tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          CHANNEL: ${{ inputs.channel }}
+          COMMIT: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
-          last_nightly=$(git tag --list 'nightly-*' --sort=-creatordate | head -n 1)
-          if [[ -z "$last_nightly" ]]; then
-            echo 'changed=true' >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$last_nightly"..HEAD -- launcher/; then
-            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Cargo.toml | head -n 1)
+          [[ -n "$version" ]] || { echo 'Could not read the version from Cargo.toml' >&2; exit 1; }
+          if [[ "$EVENT_NAME" == push ]]; then
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Stable tags must be vX.Y.Z' >&2; exit 1; }
+            [[ "$REF_NAME" == "v$version" ]] || { echo "Tag $REF_NAME does not match Cargo.toml ($version)" >&2; exit 1; }
+            tag=$REF_NAME
+          elif [[ "$EVENT_NAME" == workflow_dispatch && "$CHANNEL" == stable ]]; then
+            tag="v$version"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "$tag already exists: bump the version in Cargo.toml first" >&2
+              exit 1
+            fi
           else
-            echo 'changed=true' >> "$GITHUB_OUTPUT"
+            last=$(git tag --list 'nightly-*' --sort=-creatordate | head -n 1)
+            if [[ "$EVENT_NAME" == schedule && -n "$last" ]] && git diff --quiet "$last" "$COMMIT"; then
+              echo "No changes since $last; no nightly today."
+              echo 'tag=' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            tag="nightly-$(git rev-list --count "$COMMIT")-$(git rev-parse --short=8 "$COMMIT")"
           fi
+          echo "Release tag: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   release:
-    name: Build and publish release
-    needs: nightly-change
-    if: >-
-      always() &&
-      (startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'schedule' && needs.nightly-change.outputs.changed == 'true'))
+    name: Build and publish ${{ needs.plan.outputs.tag }}
+    needs: plan
+    if: needs.plan.outputs.tag != ''
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
@@ -110,28 +97,13 @@ jobs:
         run: |
           rustup toolchain install 1.98.1 --profile minimal
           rustup component add --toolchain 1.98.1 rustfmt clippy
-      - name: Determine release tag
-        id: tag
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" == schedule ]]; then
-            tag="nightly-$(git rev-list --count "$COMMIT")-$(git rev-parse --short=8 "$COMMIT")"
-            echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          else
-            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Stable tags must be vX.Y.Z' >&2; exit 1; }
-            version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' launcher/Cargo.toml | head -n 1)
-            [[ "$REF_NAME" == "v$version" ]] || { echo 'Stable tag must match launcher/Cargo.toml' >&2; exit 1; }
-            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Test before releasing
+        run: cargo test --locked
       - name: Build AppImage
-        working-directory: launcher
         env:
           APPIMAGE_OUT: ${{ runner.temp }}/xmem-release
-          XMEM_RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          XMEM_RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$APPIMAGE_OUT"
@@ -141,25 +113,30 @@ jobs:
           fi
           packaging/appimage.sh --out "$APPIMAGE_OUT"
       - name: Sign checksums when the key is configured
-        working-directory: launcher
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           SUMS: ${{ runner.temp }}/xmem-release/SHA256SUMS
         run: packaging/sign.sh "$SUMS"
-      - name: Create GitHub Release
+      - name: Create the tag and GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
           TARGET: ${{ github.sha }}
           ASSET_DIR: ${{ runner.temp }}/xmem-release
+        shell: bash
         run: |
           set -euo pipefail
           assets=("$ASSET_DIR"/*.AppImage "$ASSET_DIR/SHA256SUMS")
           if [[ -f "$ASSET_DIR/SHA256SUMS.sig" ]]; then
             assets+=("$ASSET_DIR/SHA256SUMS.sig")
           fi
+          # Nightlies are full releases (the updater skips prereleases) but never "Latest", so the
+          # repository's latest release is always the newest stable one.
+          latest=true
+          [[ "$TAG" == nightly-* ]] && latest=false
           gh release create "$TAG" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$TARGET" \
-            --title "$TAG" \
-            --notes "xmem Launcher $TAG"
+            --title "xmem Launcher $TAG" \
+            --generate-notes \
+            --latest="$latest"

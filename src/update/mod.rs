@@ -19,7 +19,7 @@ use crate::jobs::{CancelToken, JobId};
 use crate::prefs::Channel;
 
 /// Set when the release repository is created.
-pub const RELEASES_REPO: &str = "k-qno1/VIctory-xmem";
+pub const RELEASES_REPO: &str = "k-qno1/xmem-launcher";
 const RELEASE_KEYS: &str = include_str!("../../assets/keys/release_keys.json");
 const USER_AGENT: &str = "xmem-launcher";
 const MAX_ASSET: u64 = 2 * 1024 * 1024 * 1024;

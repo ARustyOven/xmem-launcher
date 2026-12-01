@@ -1,14 +1,29 @@
 # Releasing xmem Launcher
 
-Stable releases use tags of the form `vX.Y.Z`. Push a stable tag after its commit is on the release branch; the
-workflow builds and publishes the AppImage automatically. Its asset is
-`xmem-launcher-vX.Y.Z-x86_64.AppImage` (the tag is in the name: the updater looks for it), accompanied by `SHA256SUMS` and, when signing is configured,
-`SHA256SUMS.sig`.
+Two workflows run in GitHub Actions:
 
-Nightlies are created by the scheduled workflow from the default branch when `launcher/` has changed since the last
-nightly tag. Their tags have the form `nightly-<commit-count>-<8-hex-sha>`. Their AppImage is
-`xmem-launcher-nightly-<count>-<sha8>-x86_64.AppImage`, and the build bakes the count in (`XMEM_LAUNCHER_NIGHTLY`) so
-a nightly offers only later nightlies.
+- **CI** (`.github/workflows/ci.yml`) runs `cargo fmt --check`, Clippy, the tests and the translation check on every
+  pull request and every push to `main`.
+- **Release** (`.github/workflows/release.yml`) builds the AppImage, creates the tag and publishes the GitHub
+  Release. It runs the tests again first.
+
+## Stable releases
+
+1. Bump `version` in `Cargo.toml` (and `Cargo.lock`, via `cargo check`), commit, and merge to `main`.
+2. Either push the tag yourself (`git tag v0.2.0 && git push origin v0.2.0`; it must match `Cargo.toml`), or open
+   **Actions → Release → Run workflow**, pick `stable`, and the workflow creates `v<version>` on the selected commit.
+   It refuses a version that is already tagged.
+
+The release's asset is `xmem-launcher-vX.Y.Z-x86_64.AppImage` (the tag is in the name: the updater looks for it),
+with `SHA256SUMS` and, when signing is configured, `SHA256SUMS.sig`. Stable releases are marked Latest.
+
+## Nightlies
+
+Every day at 05:17 UTC the Release workflow builds `main` if it changed since the last nightly tag; **Run workflow**
+with `nightly` builds one on demand. Tags have the form `nightly-<commit-count>-<8-hex-sha>` and the AppImage is
+`xmem-launcher-nightly-<count>-<sha8>-x86_64.AppImage`. The build bakes the count in (`XMEM_LAUNCHER_NIGHTLY`) so a
+nightly offers only later nightlies. Nightlies are never marked Latest, and are not GitHub prereleases because the
+updater skips prereleases.
 
 ## Release signing
 
@@ -24,7 +39,7 @@ Store the complete PEM contents of `release-private.pem` in the repository Actio
 `RELEASE_SIGNING_KEY`. The workflow signs the exact bytes of `SHA256SUMS` with ECDSA/SHA-256 and publishes the
 base64-encoded DER signature as `SHA256SUMS.sig`. If the secret is absent, the release is published unsigned.
 
-Add the public key to `launcher/assets/keys/release_keys.json`. The file is a list of base64-encoded DER
+Add the public key to `assets/keys/release_keys.json`. The file is a list of base64-encoded DER
 (SubjectPublicKeyInfo) P-256 public keys; the updater accepts a release signed by any of them:
 
 ```sh
@@ -41,7 +56,7 @@ release, then remove the old one in a later release.
 Maintainers can verify a downloaded release with:
 
 ```sh
-launcher/packaging/verify.sh release-public.pem SHA256SUMS
+packaging/verify.sh release-public.pem SHA256SUMS
 sha256sum --check SHA256SUMS
 ```
 

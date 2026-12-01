@@ -1,4 +1,4 @@
-//! Where the launcher keeps everything (docs/launcher/WORKPLAN.md §2.1).
+//! Where the launcher keeps everything (docs/history/WORKPLAN.md §2.1).
 //!
 //! Wave 0 resolves installed-mode roots from XDG and `XMEM_LAUNCHER_HOME`. Task 1A adds portable mode (a `.portable`
 //! marker beside the AppImage, `XmemLauncher/{data,cache}`), install-to-`$XDG_DATA_HOME`, and custom data/cache
