@@ -1,13 +1,9 @@
-// Shared look and controls. Screens import from here; nothing here knows about a screen.
-// The structure (Ink, Locale, Pressable) follows Longshot Launcher's ui/widgets.slint (GPL-3.0-or-later).
-
+// Shared UI kit. Components and spacing tokens follow docs/launcher/ui-audit.md §1.
+import { ScrollView, ComboBox } from "std-widgets.slint";
 export global Ink {
     in-out property <bool> focus-visible;
     in-out property <bool> controller-active;
-    public pure function page-inset(page-width: length) -> length { return page-width < 1050px ? 24px : 44px; }
-    // Palette from the approved mockups (https://claude.ai/artifact/AjAEgSfxosD7rnNxfdnGcy): deep indigo ground,
-    // pink for actions and selection, orange for "needs attention", violet for "OK". The full blue → pink → orange
-    // spectrum is only for Play, overall progress and the wordmark.
+    public pure function page-inset(page-width: length) -> length { return 44px; }
     out property <color> page: #120f24;
     out property <color> raised: #1c1838;
     out property <color> selected: #2a2452;
@@ -26,9 +22,36 @@ export global Ink {
     out property <color> blue: #7b5cff;
     out property <color> focus: #ff8a3d;
     out property <brush> spectrum: @linear-gradient(100deg, #7b5cff 0%, #ff3d9a 55%, #ff8a3d 100%);
+    out property <length> page-padding: 44px;
+    out property <length> settings-padding: 48px;
+    out property <length> rhythm-1: 4px;
+    out property <length> rhythm-2: 8px;
+    out property <length> rhythm-3: 12px;
+    out property <length> rhythm-4: 16px;
+    out property <length> rhythm-5: 20px;
+    out property <length> rhythm-6: 24px;
+    out property <length> rhythm-7: 28px;
+    out property <length> title-subtitle-gap: 6px;
+    out property <length> subtitle-card-gap: 20px;
+    out property <length> page-title-size: 34px;
+    out property <length> hero-title-size: 52px;
+    out property <length> section-title-size: 22px;
+    out property <length> row-title-size: 15px;
+    out property <length> body-size: 15px;
+    out property <length> help-size: 14px;
+    out property <length> meta-size: 13px;
+    out property <length> kicker-size: 13px;
+    out property <length> row-padding-y: 16px;
+    out property <length> row-padding-x: 22px;
+    out property <length> radio-size: 18px;
+    out property <length> icon-size: 18px;
+    out property <length> control-height: 44px;
+    out property <length> control-width: 220px;
+    out property <length> toggle-width: 52px;
+    out property <length> toggle-height: 30px;
+    out property <length> card-radius: 10px;
 }
 
-// English source text is the key. `t` returns it unchanged for English and asks Rust (i18n.rs) otherwise.
 export global Locale {
     in property <string> language;
     pure callback lookup(string, string) -> string;
@@ -38,71 +61,45 @@ export global Locale {
     }
 }
 
-// A focusable hit target shared by buttons and interactive rows (keyboard, mouse and, via controller.rs, gamepad).
+// Keyboard and pointer hit target shared by interactive controls.
 export component Pressable inherits FocusScope {
-    // `enabled` is FocusScope's own.
     out property <bool> hovered: hit.has-hover;
     callback activate();
     key-pressed(event) => {
-        if root.enabled && (event.text == Key.Return || event.text == " ") {
-            root.activate();
-            return accept;
-        }
+        if root.enabled && (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
         reject
     }
     hit := TouchArea {
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
-        clicked => {
-            if root.enabled {
-                Ink.focus-visible = false;
-                Ink.controller-active = false;
-                root.focus();
-                root.activate();
-            }
-        }
+        clicked => { if root.enabled { Ink.focus-visible = false; Ink.controller-active = false; root.focus(); root.activate(); } }
     }
     @children
 }
 
-// Kept in the shell footer so controller hints never cover a page control.
-export component ControllerHint inherits Rectangle {
-    visible: Ink.controller-active;
-    height: self.visible ? 32px : 0px;
-    background: Ink.well;
-    Text {
-        text: Locale.t("A Select · B Back · LB/RB Pages");
-        color: Ink.muted;
-        font-size: 13px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-// play: the one big gradient button. danger: outlined in warn orange (Stop, Delete).
+// 44 px action button; play uses the spectrum, danger uses an outlined warning colour.
 export enum ActionKind { play, primary, secondary, danger }
-
 export component Action inherits Pressable {
     in property <string> label;
     in property <ActionKind> kind: ActionKind.secondary;
-    min-width: max(120px, caption.preferred-width + 32px);
-    height: 44px;
+    in property <length> target-height: 44px;
+    in property <length> horizontal-padding: 16px;
+    min-width: max(120px, caption.preferred-width + root.horizontal-padding * 2);
+    height: root.target-height;
     accessible-role: button;
     accessible-label: label;
     Rectangle {
-        border-radius: 6px;
-        background: !root.enabled ? Ink.raised
-            : root.kind == ActionKind.play ? Ink.spectrum
+        border-radius: root.kind == ActionKind.play ? 8px : 6px;
+        background: !root.enabled ? Ink.raised : root.kind == ActionKind.play ? Ink.spectrum
             : root.kind == ActionKind.primary ? (root.hovered ? Ink.accent-hover : Ink.accent)
             : root.kind == ActionKind.danger ? (root.hovered ? Ink.raised : transparent)
             : (root.hovered ? Ink.selected : Ink.raised);
         border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
         border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : root.kind == ActionKind.danger ? Ink.warn : Ink.line;
         caption := Text {
-            text: root.label;
-            color: !root.enabled ? Ink.disabled
-                : (root.kind == ActionKind.primary || root.kind == ActionKind.play) ? Ink.on-accent
+            text: Locale.t(root.label);
+            color: !root.enabled ? Ink.disabled : (root.kind == ActionKind.primary || root.kind == ActionKind.play) ? Ink.on-accent
                 : root.kind == ActionKind.danger ? Ink.warn-text : Ink.text;
-            font-size: 15px;
+            font-size: root.kind == ActionKind.play ? 20px : 15px;
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -110,36 +107,224 @@ export component Action inherits Pressable {
     }
 }
 
-export component Heading inherits Text {
-    color: Ink.text;
-    font-size: 34px;
-    font-weight: 800;
+// Standard 34 px page heading.
+export component Heading inherits Text { color: Ink.text; font-size: Ink.page-title-size; font-weight: 800; }
+// Standard 15 px body copy.
+export component Body inherits Text { color: Ink.muted; font-size: Ink.body-size; wrap: word-wrap; }
+
+// Scrollable page shell: 44 px content padding or 48 px for Settings sections.
+export component PageScaffold inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> settings-content: false;
+    in property <length> top-padding: 32px;
+    in property <string> header-action-label;
+    callback header-action();
+    background: Ink.page;
+    ScrollView {
+        VerticalLayout {
+            padding-left: root.settings-content ? Ink.settings-padding : Ink.page-padding;
+            padding-right: root.settings-content ? Ink.settings-padding : Ink.page-padding;
+            padding-top: root.top-padding;
+            padding-bottom: 28px;
+            spacing: Ink.rhythm-5;
+            VerticalLayout {
+                spacing: Ink.title-subtitle-gap;
+                Heading { text: Locale.t(root.title); }
+                Body { text: Locale.t(root.subtitle); }
+            }
+            if root.header-action-label != "": Action { label: root.header-action-label; kind: ActionKind.secondary; activate => { root.header-action(); } }
+            @children
+        }
+    }
 }
 
-export component Body inherits Text {
-    color: Ink.muted;
-    font-size: 15px;
-    wrap: word-wrap;
+// Raised card with the shared 1 px border and 10 px radius.
+export component Card inherits Rectangle {
+    background: Ink.raised;
+    border-width: 1px;
+    border-color: Ink.line;
+    border-radius: Ink.card-radius;
+    @children
 }
 
+// Card row with a centred title/help group, optional warning and trailing child control.
+export component CardRow inherits Rectangle {
+    in property <string> title;
+    in property <string> help;
+    in property <string> warn-note;
+    in property <bool> divider: true;
+    min-height: 76px;
+    background: transparent;
+    if root.divider: Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line; }
+    HorizontalLayout {
+        padding-left: Ink.row-padding-x; padding-right: Ink.row-padding-x; padding-top: Ink.row-padding-y; padding-bottom: Ink.row-padding-y; spacing: Ink.rhythm-5;
+        VerticalLayout {
+            vertical-stretch: 0;
+            alignment: center;
+            spacing: Ink.rhythm-1;
+            Text { text: Locale.t(root.title); color: Ink.text; font-size: Ink.row-title-size; font-weight: 600; }
+            Text { text: Locale.t(root.help); color: Ink.muted; font-size: Ink.help-size; wrap: word-wrap; }
+            if root.warn-note != "": Text { text: Locale.t(root.warn-note); color: Ink.warn-text; font-size: Ink.help-size; wrap: word-wrap; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        @children
+    }
+}
+
+// 52 × 30 toggle pill with a 22 px knob.
+export component Toggle inherits Pressable {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    width: Ink.toggle-width; height: Ink.toggle-height;
+    accessible-role: AccessibleRole.checkbox; accessible-label: Locale.t(root.label); accessible-checked: checked;
+    Rectangle {
+        border-radius: 15px;
+        background: root.enabled ? (root.checked ? Ink.accent : Ink.line) : Ink.raised;
+        knob := Rectangle {
+            x: root.checked ? 26px : 4px; y: 4px; width: 22px; height: 22px; border-radius: 11px;
+            background: root.enabled ? (root.checked ? Ink.on-accent : Ink.muted) : Ink.disabled;
+            animate x { duration: 120ms; }
+        }
+    }
+    activate => { root.toggled(!root.checked); }
+}
+
+// 44 px text field with centred text, placeholder and error border.
+export component TextField inherits Rectangle {
+    in property <bool> enabled: true;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> error;
+    in property <bool> focused;
+    in property <string> label;
+    in property <InputType> input-type: InputType.text;
+    callback edited(string);
+    height: 44px; background: Ink.well; border-width: (root.focused || field.has-focus) ? 2px : 1px; border-color: root.error ? Ink.warn : (root.focused || field.has-focus) ? Ink.accent : Ink.line; border-radius: 6px;
+    accessible-role: text-input; accessible-label: Locale.t(root.label);
+    field := TextInput { accessible-role: AccessibleRole.none;
+        x: 12px; width: parent.width - 24px; height: parent.height;
+        text: root.text; color: root.enabled ? Ink.text : Ink.disabled; font-size: 15px; vertical-alignment: center;
+        input-type: root.input-type;
+        selection-background-color: Ink.selected; selection-foreground-color: Ink.text;
+        edited => { root.text = self.text; root.edited(self.text); }
+    }
+    if root.text == "" && root.placeholder != "": Text {
+        x: 12px; width: parent.width - 24px; height: parent.height; text: Locale.t(root.placeholder);
+        color: Ink.muted; font-size: 15px; vertical-alignment: center;
+    }
+}
+
+// Numeric variant of the shared 44 px field.
+export component NumberField inherits TextField { input-type: InputType.number; }
+
+// 44 px select box using the standard Slint combo model and mockup typography.
+export component Select inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <[string]> model;
+    in-out property <string> current-value;
+    callback selected(string);
+    height: 44px; background: Ink.well; border-width: 1px; border-color: Ink.line; border-radius: 6px;
+    ComboBox { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; opacity: 0; enabled: root.enabled; model: root.model; current-value: root.current-value; selected(value) => { root.current-value = value; root.selected(value); } }
+    Text { x: 14px; width: parent.width - 48px; height: parent.height; text: Locale.t(root.current-value); color: root.enabled ? Ink.text : Ink.disabled; font-size: 15px; vertical-alignment: center; accessible-role: AccessibleRole.none; }
+    Path { x: parent.width - 30px; y: 15px; width: 12px; height: 12px; commands: "M 1 3 L 6 8 L 11 3"; stroke: Ink.muted; stroke-width: 1.8px; }
+}
+
+// Compact status label in accent, warning or OK colour.
+export enum PillVariant { accent, warn, ok }
+export component Pill inherits Rectangle {
+    in property <string> label;
+    in property <PillVariant> variant: PillVariant.accent;
+    width: caption.preferred-width + 16px; height: 22px; border-radius: 99px;
+    background: root.variant == PillVariant.warn ? Ink.warn : root.variant == PillVariant.ok ? Ink.ok : Ink.accent;
+    caption := Text { text: Locale.t(root.label); color: Ink.on-accent; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// SVG path glyphs for checks, warnings, controls and edit actions.
+export component Icon inherits Rectangle {
+    in property <string> name;
+    in property <color> colour: Ink.muted;
+    width: 18px; height: 18px; background: transparent;
+    Path {
+        width: 18px; height: 18px;
+        commands: root.name == "check" ? "M 3 9 L 7 13 L 15 4"
+            : root.name == "cross" ? "M 4 4 L 14 14 M 14 4 L 4 14"
+            : root.name == "warning" ? "M 9 2 L 17 16 L 1 16 Z"
+            : root.name == "chevron" ? "M 5 7 L 9 11 L 13 7"
+            : root.name == "edit" ? "M 3 13 L 4 9 L 12 2 L 16 6 L 8 14 Z"
+            : "";
+        stroke: root.colour; stroke-width: 2px; fill: transparent; stroke-line-cap: round; stroke-line-join: round;
+    }
+    if root.name == "active-dot": Rectangle { x: 5px; y: 5px; width: 8px; height: 8px; border-radius: 4px; background: root.colour; }
+    if root.name == "pending-ring": Rectangle { x: 2px; y: 2px; width: 14px; height: 14px; border-radius: 7px; border-width: 2px; border-color: root.colour; background: transparent; }
+}
+
+// Radio row with an 18 px accent radio, title/detail, warning and optional pill.
+export component RadioRow inherits Pressable {
+    in property <bool> checked;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> warn-detail;
+    in property <string> pill;
+    callback selected();
+    min-height: 52px;
+    HorizontalLayout {
+        padding: 15px; spacing: 12px; alignment: center;
+        Rectangle { width: 18px; height: 18px; border-radius: 9px; border-width: 2px; border-color: root.checked ? Ink.accent : Ink.line;
+            if root.checked: Rectangle { x: 4px; y: 4px; width: 10px; height: 10px; border-radius: 5px; background: Ink.accent; }
+        }
+        VerticalLayout { spacing: 3px;
+            HorizontalLayout { spacing: 6px; Text { text: Locale.t(root.title); color: Ink.text; font-size: 15px; font-weight: 600; } if root.pill != "": Pill { label: root.pill; variant: PillVariant.ok; } }
+            Text { text: Locale.t(root.detail); color: root.warn-detail == "" ? Ink.muted : Ink.warn-text; font-size: 14px; wrap: word-wrap; }
+            if root.warn-detail != "": Text { text: Locale.t(root.warn-detail); color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
+        }
+    }
+    activate => { root.selected(); }
+}
+
+// 14 px link-coloured action.
 export component TextLink inherits Pressable {
     in property <string> label;
-    height: 32px;
-    accessible-role: button;
-    accessible-label: label;
+    height: 32px; accessible-role: button; accessible-label: Locale.t(label);
     Text { text: Locale.t(root.label); color: Ink.link; font-size: 14px; vertical-alignment: center; }
 }
 
-// A page that is not built yet: a title and a line. Screen tasks replace their page's body.
-export component PagePlaceholder inherits Rectangle {
-    in property <string> title;
-    in property <string> body;
-    background: Ink.page;
-    VerticalLayout {
-        padding: 36px;
-        spacing: 12px;
-        alignment: start;
-        Heading { text: root.title; }
-        Body { text: root.body; }
+// Small outlined remove icon button.
+export component IconButton inherits Pressable {
+    in property <string> label: "Remove";
+    width: 36px; height: 36px; accessible-role: button; accessible-label: Locale.t(label);
+    Rectangle { border-radius: 6px; background: root.hovered ? Ink.selected : transparent; border-width: 1px; border-color: Ink.line; Icon { name: "cross"; colour: Ink.warn; } }
+}
+
+// Dashed outline button for creating a profile.
+export component DashedOutlineButton inherits Pressable {
+    in property <string> label: "+ New profile";
+    height: 44px; accessible-role: button; accessible-label: Locale.t(label);
+    Rectangle { border-radius: 8px; background: transparent;
+        for index in 24: Rectangle { x: index * (parent.width / 24); y: 0px; width: parent.width / 48; height: 1px; background: Ink.line; }
+        for index in 24: Rectangle { x: index * (parent.width / 24); y: parent.height - 1px; width: parent.width / 48; height: 1px; background: Ink.line; }
+        for index in 16: Rectangle { x: 0px; y: index * (parent.height / 16); width: 1px; height: parent.height / 32; background: Ink.line; }
+        for index in 16: Rectangle { x: parent.width - 1px; y: index * (parent.height / 16); width: 1px; height: parent.height / 32; background: Ink.line; }
+        Text { text: Locale.t(root.label); color: Ink.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
     }
+}
+
+// Empty-state message centred in its available space.
+export component EmptyState inherits Text { in property <string> message; text: Locale.t(message); color: Ink.muted; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+// Uppercase section label in the shared kicker style.
+export component Kicker inherits Text { color: Ink.muted; font-size: Ink.kicker-size; font-weight: 600; letter-spacing: 1px; }
+// 13 px real monospace text for paths, SHAs and logs.
+export component Mono inherits Text { color: Ink.text; font-size: 13px; font-family: "DejaVu Sans Mono"; }
+
+// Page left placeholder retained for screens still being implemented.
+export component PagePlaceholder inherits Rectangle {
+    in property <string> title; in property <string> body; background: Ink.page;
+    VerticalLayout { padding: 36px; spacing: 12px; alignment: start; Heading { text: Locale.t(root.title); } Body { text: Locale.t(root.body); } }
+}
+
+// Footer hints stay below page content and never cover a control.
+export component ControllerHint inherits Rectangle {
+    visible: Ink.controller-active; height: self.visible ? 32px : 0px; background: Ink.well;
+    Text { text: Locale.t("A Select · B Back · LB/RB Pages"); color: Ink.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
 }

@@ -165,6 +165,7 @@ pub fn page_named(name: &str) -> Option<Page> {
         "logs" => Page::Logs,
         "setup" => Page::Setup,
         "launch" => Page::Launch,
+        "gallery" => Page::Gallery,
         _ => return None,
     })
 }
@@ -229,8 +230,17 @@ pub fn screenshot(
                 anyhow::ensure!(page == Page::Launch, "build demos are only for launch")
             }
             "update" => anyhow::ensure!(page == Page::Home, "the update demo is only for home"),
+            "controller" => {
+                anyhow::ensure!(page == Page::Home, "the controller demo is only for home")
+            }
             _ => anyhow::bail!("unknown screenshot demo {demo}"),
         }
+    }
+    if page == Page::Gallery {
+        anyhow::ensure!(
+            size == (1280, 800),
+            "the gallery screenshot is rendered at 1280x800"
+        );
     }
     if demo == Some("update") {
         seed_home_update_demo(&paths)?;
@@ -280,6 +290,11 @@ pub fn screenshot(
     }
     if let Some(demo @ ("build" | "failed")) = demo {
         views::launch::screenshot_demo(&window, demo)?;
+    }
+    if demo == Some("controller") {
+        window
+            .global::<launcher_ui::Ink>()
+            .set_controller_active(true);
     }
 
     let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];

@@ -1,0 +1,83 @@
+// A single-page catalogue of shared UI controls and representative states.
+import { Ink, Locale, Action, ActionKind, Card, CardRow, DashedOutlineButton, EmptyState, Icon, IconButton, Kicker, Mono, NumberField, PageScaffold, Pill, PillVariant, RadioRow, Select, TextField, TextLink, Toggle } from "widgets.slint";
+
+export component GalleryPage inherits Rectangle {
+    background: Ink.page;
+    PageScaffold {
+        width: parent.width; height: parent.height;
+        title: "UI component gallery";
+        subtitle: "Shared controls and states · 1280 × 800";
+        top-padding: 8px;
+        VerticalLayout {
+            spacing: 8px;
+            Card {
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    Kicker { text: "ACTIONS AND STATUS"; }
+                    HorizontalLayout { spacing: 10px;
+                        Action { label: "Primary"; kind: ActionKind.primary; }
+                        Action { label: "Secondary"; kind: ActionKind.secondary; }
+                        Action { label: "Danger"; kind: ActionKind.danger; }
+                        Action { label: "Disabled"; enabled: false; }
+                    }
+                    HorizontalLayout { spacing: 10px;
+                        Pill { label: "Accent"; variant: PillVariant.accent; }
+                        Pill { label: "Warning"; variant: PillVariant.warn; }
+                        Pill { label: "OK"; variant: PillVariant.ok; }
+                        Icon { name: "check"; colour: Ink.ok; }
+                        Icon { name: "cross"; colour: Ink.warn; }
+                        Icon { name: "warning"; colour: Ink.warn; }
+                        Icon { name: "active-dot"; colour: Ink.warn; }
+                        Icon { name: "pending-ring"; colour: Ink.line; }
+                        Icon { name: "chevron"; colour: Ink.muted; }
+                        Icon { name: "edit"; colour: Ink.muted; }
+                        IconButton { }
+                    }
+                    HorizontalLayout { spacing: 10px;
+                        Toggle { checked: true; label: "On"; }
+                        Toggle { checked: false; label: "Off"; }
+                        Toggle { checked: false; label: "Disabled"; enabled: false; }
+                        TextLink { label: "Text link"; }
+                        DashedOutlineButton { label: "+ New profile"; width: 190px; }
+                    }
+                }
+            }
+            Card {
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    Kicker { text: "FIELDS AND SELECTS"; }
+                    HorizontalLayout { spacing: 10px;
+                        TextField { width: 220px; text: "Focused text"; placeholder: "Placeholder"; focused: true; label: "Text field"; }
+                        TextField { width: 220px; placeholder: "Placeholder"; label: "Empty text field"; }
+                        TextField { width: 220px; text: "Invalid value"; placeholder: "Placeholder"; error: true; label: "Error field"; }
+                        NumberField { width: 160px; text: "42"; placeholder: "Number"; label: "Number field"; }
+                    }
+                    HorizontalLayout { spacing: 10px;
+                        TextField { width: 220px; text: "Disabled"; enabled: false; placeholder: "Placeholder"; label: "Disabled field"; }
+                        Select { width: 220px; model: ["First choice", "Second choice"]; current-value: "First choice"; }
+                    }
+                }
+            }
+            Card {
+                VerticalLayout {
+                    padding: 0px; spacing: 0px;
+                    CardRow { title: "Card row title"; help: "Title and help stay grouped and centred against the control."; warn-note: "Optional warning note."; Toggle { checked: true; label: "Example"; } }
+                    CardRow { title: "Second row"; help: "Rows share a divider and consistent inset."; divider: false; Action { label: "Choose"; kind: ActionKind.secondary; } }
+                }
+            }
+            Card {
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    HorizontalLayout { height: 76px; spacing: 20px;
+                        RadioRow { width: 420px; height: 76px; checked: true; title: "Selected radio"; detail: "One-line detail"; pill: "Recommended"; }
+                        RadioRow { width: 420px; height: 76px; checked: false; title: "Warning radio"; detail: "Warning detail"; warn-detail: "Needs attention"; }
+                    }
+                    HorizontalLayout { height: 24px; spacing: 20px; alignment: center;
+                        EmptyState { width: 300px; height: 26px; message: "Nothing to show"; }
+                        Mono { text: "a1b2c3d  /home/player/output.log"; }
+                    }
+                }
+            }
+        }
+    }
+}

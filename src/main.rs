@@ -78,7 +78,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
             "--screenshot-demo" => {
                 screenshot_demo = Some(
                     it.next()
-                        .ok_or("--screenshot-demo needs build or failed")?
+                        .ok_or("--screenshot-demo needs build, failed or controller")?
                         .clone(),
                 )
             }
@@ -124,7 +124,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(command)
 }
 
-const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed|update]] [--software-renderer] [--version]";
+const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed|update|controller]] [--software-renderer] [--version]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

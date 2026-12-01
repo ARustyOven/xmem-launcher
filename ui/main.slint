@@ -8,6 +8,7 @@ import { SettingsView, SettingsPage } from "settings.slint";
 import { ProfilesView, ProfilesPage, ProfileChip } from "profiles.slint";
 import { LogsView, LogsPage } from "logs.slint";
 import { StorageView } from "storage.slint";
+import { GalleryPage } from "gallery.slint";
 
 // Every global Rust sets must be exported from here.
 export { Ink, Locale, Page, Shell, HomeView, LaunchView, SetupView, SettingsView, ProfilesView, LogsView, StorageView }
@@ -121,6 +122,7 @@ export component AppWindow inherits Window {
         if Shell.page == Page.logs: LogsPage { vertical-stretch: 1; }
         if Shell.page == Page.setup: SetupPage { vertical-stretch: 1; }
         if Shell.page == Page.launch: LaunchPage { vertical-stretch: 1; }
+        if Shell.page == Page.gallery: GalleryPage { vertical-stretch: 1; }
         ControllerHint { }
       }
     }
