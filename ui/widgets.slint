@@ -1,0 +1,94 @@
+// Shared look and controls. Screens import from here; nothing here knows about a screen.
+// The structure (Ink, Locale, Pressable) follows Longshot Launcher's ui/widgets.slint (GPL-3.0-or-later).
+
+export global Ink {
+    in-out property <bool> focus-visible;
+    public pure function page-inset(page-width: length) -> length { return page-width < 1050px ? 24px : 44px; }
+    out property <color> page: #10161c;
+    out property <color> raised: #18222b;
+    out property <color> selected: #213040;
+    out property <color> well: #0a0f13;
+    out property <color> text: #e8eef3;
+    out property <color> muted: #9fb0bf;
+    out property <color> line: #2a3a48;
+    out property <color> accent: #5fb36b;
+    out property <color> accent-hover: #6cc479;
+    out property <color> on-accent: #08130a;
+    out property <color> warn: #e0a640;
+    out property <color> danger: #d0584a;
+    out property <color> focus: #e0a640;
+}
+
+// English source text is the key. `t` returns it unchanged for English and asks Rust (i18n.rs) otherwise.
+export global Locale {
+    in property <string> language;
+    pure callback lookup(string, string) -> string;
+    pure callback fill(string, string, string) -> string;
+    public pure function t(source: string) -> string {
+        return language == "" || language == "en" ? source : lookup(language, source);
+    }
+}
+
+// A focusable hit target shared by buttons and interactive rows (keyboard, mouse and, via controller.rs, gamepad).
+export component Pressable inherits FocusScope {
+    // `enabled` is FocusScope's own.
+    out property <bool> hovered: hit.has-hover;
+    callback activate();
+    key-pressed(event) => {
+        if root.enabled && (event.text == Key.Return || event.text == " ") {
+            root.activate();
+            return accept;
+        }
+        reject
+    }
+    hit := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if root.enabled {
+                root.focus();
+                root.activate();
+            }
+        }
+    }
+    @children
+}
+
+export enum ActionKind { primary, secondary, danger }
+
+export component Action inherits Pressable {
+    in property <string> label;
+    in property <ActionKind> kind: ActionKind.secondary;
+    min-width: max(120px, caption.preferred-width + 32px);
+    height: 44px;
+    accessible-role: button;
+    accessible-label: label;
+    Rectangle {
+        border-radius: 6px;
+        background: !root.enabled ? Ink.raised
+            : root.kind == ActionKind.primary ? (root.hovered ? Ink.accent-hover : Ink.accent)
+            : root.kind == ActionKind.danger ? (root.hovered ? Ink.danger.brighter(10%) : Ink.danger)
+            : (root.hovered ? Ink.selected : Ink.raised);
+        border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
+        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : Ink.line;
+        caption := Text {
+            text: root.label;
+            color: !root.enabled ? Ink.muted : root.kind == ActionKind.primary ? Ink.on-accent : Ink.text;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Heading inherits Text {
+    color: Ink.text;
+    font-size: 34px;
+    font-weight: 800;
+}
+
+export component Body inherits Text {
+    color: Ink.muted;
+    font-size: 15px;
+    wrap: word-wrap;
+}

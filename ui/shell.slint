@@ -1,0 +1,11 @@
+// What the window shows around every page: which page is open and who is playing.
+export enum Page { home, settings, profiles, logs, setup, launch }
+
+export global Shell {
+    in-out property <Page> page: Page.home;
+    in property <string> profile-name;
+    in property <color> profile-colour: #5fb36b;
+    // The launcher's own update, when one is offered (empty: none).
+    in property <string> launcher-update;
+    callback navigate(Page);
+}

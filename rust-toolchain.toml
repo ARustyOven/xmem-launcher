@@ -1,0 +1,5 @@
+# The launcher is a Linux program; the root toolchain file targets the emulator's Windows build.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

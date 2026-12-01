@@ -1,0 +1,106 @@
+// The launcher window: a header with the pages and the profile, then the open page.
+import { Ink, Locale, Pressable } from "widgets.slint";
+import { Page, Shell } from "shell.slint";
+import { HomePage, SettingsPage, ProfilesPage, LogsPage, SetupPage, LaunchPage } from "pages.slint";
+
+export { Ink, Locale, Page, Shell }
+
+component Tab inherits Pressable {
+    in property <string> label;
+    in property <bool> selected;
+    min-width: caption.preferred-width + 34px;
+    height: 56px;
+    accessible-role: tab;
+    accessible-label: label;
+    Rectangle {
+        background: root.selected || root.hovered ? Ink.raised : transparent;
+        border-width: (Ink.focus-visible && root.has-focus) ? 3px : 0px;
+        border-color: Ink.focus;
+        caption := Text {
+            text: root.label;
+            color: root.selected ? Ink.text : Ink.muted;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.selected: Rectangle {
+            y: parent.height - 3px;
+            height: 3px;
+            background: Ink.accent;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "xmem Launcher";
+    min-width: 900px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Ink.page;
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            background: Ink.well;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 4px;
+                Text {
+                    text: "xmem";
+                    color: Ink.text;
+                    font-size: 20px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 24px; }
+                Tab {
+                    label: Locale.t("Home");
+                    selected: Shell.page == Page.home;
+                    activate => { Shell.navigate(Page.home); }
+                }
+                Tab {
+                    label: Locale.t("Settings");
+                    selected: Shell.page == Page.settings;
+                    activate => { Shell.navigate(Page.settings); }
+                }
+                Tab {
+                    label: Locale.t("Profiles");
+                    selected: Shell.page == Page.profiles;
+                    activate => { Shell.navigate(Page.profiles); }
+                }
+                Tab {
+                    label: Locale.t("Logs");
+                    selected: Shell.page == Page.logs;
+                    activate => { Shell.navigate(Page.logs); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Rectangle {
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 7px;
+                        background: Shell.profile-colour;
+                    }
+                    Text {
+                        text: Shell.profile-name;
+                        color: Ink.text;
+                        font-size: 15px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        if Shell.page == Page.home: HomePage { vertical-stretch: 1; }
+        if Shell.page == Page.settings: SettingsPage { vertical-stretch: 1; }
+        if Shell.page == Page.profiles: ProfilesPage { vertical-stretch: 1; }
+        if Shell.page == Page.logs: LogsPage { vertical-stretch: 1; }
+        if Shell.page == Page.setup: SetupPage { vertical-stretch: 1; }
+        if Shell.page == Page.launch: LaunchPage { vertical-stretch: 1; }
+    }
+}

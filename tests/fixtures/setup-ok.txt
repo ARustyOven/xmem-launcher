@@ -1,0 +1,15 @@
+fetching xwin.tar.gz
+fetching the windows sdk
+fetching dxc.zip
+fetching dxvk.tar.gz
+fetching d3dcompiler_47.dll
+fetching mesa mesa-26.3.1
+building mesa
+fetching vkd3d 71cae091b06571e51446cf2a937f0b04c237c04d
+building vkd3d
+creating the prefix (runtime: /HOME/.local/share/xmem-launcher/proton/GE-Proton11-15)
+building victory
+   Compiling victory-core v0.1.0 (/SRC/crates/victory-core)
+   Compiling victory-gpu v0.1.0 (/SRC/crates/victory-gpu)
+   Compiling victory v0.1.0 (/SRC/apps/victory)
+    Finished `release` profile [optimized] target(s) in 3m 12s

@@ -1,0 +1,162 @@
+# The curated settings (Settings → Game / Graphics / Performance / Audio / Controller).
+#
+# Only switches upstream main documents (README) or reads (run.sh, the emulator's code, patches/mesa.patch).
+# Anything else goes in the advanced editor. Each entry:
+#   key      the environment variable written to run.conf
+#   group    game | display | graphics | performance | audio | controller
+#   kind     bool | choice | int | resolution | text
+#   default  what upstream does when the variable is unset (the launcher writes nothing for the default)
+#   label, help   English source text; translations key on it (assets/lang/*.json)
+#   source   where upstream reads or documents it
+# bool: on/off are the values written. choice: choices = values, choice_labels = their names (same order).
+
+[[setting]]
+key = "CONSOLE"
+group = "game"
+kind = "choice"
+choices = ["series-x", "series-s"]
+choice_labels = ["Series X", "Series S"]
+default = "series-x"
+label = "Console profile"
+help = "Which console the title believes it runs on."
+source = "run.sh"
+
+[[setting]]
+key = "VICTORY_OUTPUT"
+group = "display"
+kind = "resolution"
+default = "2560x1440"
+label = "Render size"
+help = "The size the game renders at, as WIDTHxHEIGHT."
+source = "README; crates/victory-loader/src/resolution.rs"
+
+[[setting]]
+key = "VICTORY_FULLSCREEN"
+group = "display"
+kind = "bool"
+on = "1"
+off = "0"
+default = "0"
+label = "Borderless full screen"
+help = "Show the game in a borderless window that covers the screen."
+source = "README; crates/victory-hle/src/modules/lifecycle.rs"
+
+[[setting]]
+key = "VICTORY_FULLSCREEN_RES"
+group = "display"
+kind = "resolution"
+default = ""
+label = "Full screen size"
+help = "The full-screen window's size, if not the screen's."
+source = "README; crates/victory-hle/src/modules/lifecycle.rs"
+
+[[setting]]
+key = "VICTORY_BVH_BUILDER"
+group = "graphics"
+kind = "bool"
+on = "1"
+off = "0"
+default = "1"
+label = "Ray tracing"
+help = "Build the title's ray-tracing structures. Off renders without ray tracing."
+source = "README; run.sh exports 1"
+
+[[setting]]
+key = "VICTORY_BVH_HARDWARE"
+group = "graphics"
+kind = "bool"
+on = "1"
+off = "0"
+default = "1"
+label = "Hardware ray tests"
+help = "Use the card's own node test for ray tracing. Off uses a slower path that works everywhere."
+source = "README; crates/victory-gpu/src/host.rs"
+
+[[setting]]
+key = "VICTORY_FSR_4K"
+group = "graphics"
+kind = "choice"
+choices = ["0", "quality", "balanced", "performance"]
+choice_labels = ["Off", "Quality", "Balanced", "Performance"]
+default = "0"
+label = "FSR 4 to 4K"
+help = "Upscale to 4K with FSR 4. Needs the FSR 4 files (the launcher runs setup.sh fsr4)."
+needs = "fsr4"
+source = "README; apps/victory/src/fsr_4k.rs"
+
+[[setting]]
+key = "VICTORY_SKIP_BINK"
+group = "game"
+kind = "choice"
+choices = ["0", "1", "all"]
+choice_labels = ["Off", "Movies that play once", "All movies"]
+default = "0"
+label = "Skip movies"
+help = "Skip the logos and intro. All movies also skips the looping menu backgrounds, which then stay dark."
+source = "README; crates/victory-hle/src/modules/bink.rs"
+
+[[setting]]
+key = "VICTORY_PAGES"
+group = "performance"
+kind = "bool"
+on = "1"
+off = "0"
+default = "1"
+label = "Move title memory"
+help = "Let title memory move between system RAM and the card. Off keeps it where it starts."
+source = "README; crates/victory-gpu/src/um.rs"
+
+[[setting]]
+key = "VICTORY_FRAME_INTERVAL_MS"
+group = "performance"
+kind = "int"
+min = 0
+max = 1000
+default = ""
+label = "Frame interval (ms)"
+help = "How often the frame clock ticks, in milliseconds. 0 does not wait at all. Empty keeps the title's own."
+source = "crates/victory-loader/src/frame_rate.rs"
+
+[[setting]]
+key = "KEEP_FREE"
+group = "performance"
+kind = "int"
+min = 0
+max = 65536
+default = "8192"
+label = "Memory kept free (MiB)"
+help = "System memory the game's limit leaves free for everything else."
+source = "run.sh"
+
+[[setting]]
+key = "RADV_LAZY_L2_WRITEBACK"
+group = "performance"
+kind = "bool"
+on = "1"
+off = "0"
+default = "1"
+label = "Lazy L2 write-back"
+help = "The patched RADV's lazy cache write-back. Turn off only to compare."
+source = "patches/mesa.patch"
+
+[[setting]]
+key = "MUTE"
+group = "audio"
+kind = "bool"
+on = "1"
+off = "0"
+default = "0"
+label = "Mute"
+help = "No sound."
+source = "README; run.sh"
+
+[[setting]]
+key = "VICTORY_PAD_FOCUS"
+group = "controller"
+kind = "bool"
+on = "1"
+off = "0"
+default = "0"
+label = "Read pads only when focused"
+help = "Ignore controllers while the game window is in the background."
+source = "crates/victory-hle/src/modules/gameinput.rs"

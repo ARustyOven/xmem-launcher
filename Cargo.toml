@@ -1,0 +1,42 @@
+# xmem Launcher: its own workspace, so it can leave this repository for one of its own later
+# (the root workspace excludes it). Build it from launcher/: `cargo run --locked`.
+[workspace]
+members = ["ui"]
+
+[workspace.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "unstable-winit-030", "unstable-fontique-012", "renderer-femtovg", "renderer-software"] }
+
+[package]
+name = "xmem-launcher"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "xmem-launcher"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+slint = { workspace = true }
+launcher-ui = { path = "ui" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
+
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.release]
+strip = true

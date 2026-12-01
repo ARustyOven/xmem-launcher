@@ -1,0 +1,10 @@
+Runtime: /HOME/.local/share/xmem-launcher/proton/GE-Proton11-15 | Binary: /SRC/target/x86_64-pc-windows-msvc/release/victory.exe
+Discovering pipeline recipes and shader programs in the game files
+50000 pipelines discovered in the game files before starting the game
+50000 pipelines known, 0 made before (0123456789abcdef), 0 bad, 0 refused by the host; 50000 to make, 10 processes
+1 of 50000, 0 s
+1000 of 50000, 21 s
+25000 of 50000, 380 s
+50000 of 50000, 760 s
+50000 made in 760 s (0 have no host pipeline, 0 ended their process); ms each: median 140.0, p90 300.0, p99 900.0, most 4000, sum 7000 s
+50000 of 50000 native pipelines on disk (0 skipped as bad/hung, 0 refused by the host)

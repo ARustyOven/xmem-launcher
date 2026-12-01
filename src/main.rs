@@ -1,0 +1,136 @@
+//! xmem Launcher: builds VIctory-xmem from upstream, keeps each profile's Proton prefix and saves, and plays.
+//!
+//! Wave 0 skeleton: module interfaces are fixed in docs/launcher/contracts.md. `todo!()` bodies belong to the wave
+//! task named in each module's header.
+// Skeleton phase: most interfaces have no caller yet. Removed in wave 4.
+#![allow(dead_code)]
+
+mod app;
+mod backups;
+mod builder;
+mod controller;
+mod desktop;
+mod events;
+mod fsx;
+mod i18n;
+mod jobs;
+mod logbook;
+mod paths;
+mod play;
+mod prefs;
+mod profiles;
+mod proton;
+mod settings;
+mod source;
+mod steam;
+mod storage;
+#[cfg(test)]
+mod testkit;
+mod update;
+
+use std::process::ExitCode;
+
+/// What the command line asks for. Parsed by hand: the launcher takes few flags (Longshot does the same).
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    /// Open the window.
+    Window,
+    /// Start up without a window and report whether everything the launcher needs loads (the updater runs this on
+    /// a staged release before swapping it in).
+    SelfCheck,
+    /// Play without the launcher window (Steam tiles and desktop shortcuts).
+    Play {
+        profile: Option<String>,
+    },
+    /// Swap back the launcher kept as `<name>.old` by the last self-update.
+    Rollback,
+    Version,
+    Help,
+}
+
+fn parse(args: &[String]) -> Result<Command, String> {
+    let mut command = Command::Window;
+    let mut profile = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--self-check" => command = Command::SelfCheck,
+            "--play" => command = Command::Play { profile: None },
+            "--profile" => profile = Some(it.next().ok_or("--profile needs a profile id")?.clone()),
+            "--rollback" => command = Command::Rollback,
+            "--version" => command = Command::Version,
+            "--help" | "-h" => command = Command::Help,
+            // Read by app.rs before the window is made (Slint's software renderer).
+            "--software-renderer" => {}
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    if let Command::Play { profile: p } = &mut command {
+        *p = profile;
+    } else if profile.is_some() {
+        return Err("--profile goes with --play".into());
+    }
+    Ok(command)
+}
+
+const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--software-renderer] [--version]";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let command = match parse(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let result = match command {
+        Command::Window => app::run(args.iter().any(|a| a == "--software-renderer")),
+        Command::SelfCheck => app::self_check(),
+        Command::Play { profile } => play::play_headless(profile.as_deref()),
+        Command::Rollback => update::rollback(),
+        Command::Version => {
+            println!("xmem-launcher {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Command::Help => {
+            println!("{USAGE}");
+            Ok(())
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn command_line() {
+        assert_eq!(parse(&args(&[])), Ok(Command::Window));
+        assert_eq!(parse(&args(&["--software-renderer"])), Ok(Command::Window));
+        assert_eq!(
+            parse(&args(&["--play"])),
+            Ok(Command::Play { profile: None })
+        );
+        assert_eq!(
+            parse(&args(&["--play", "--profile", "p-1a2b3c4d"])),
+            Ok(Command::Play {
+                profile: Some("p-1a2b3c4d".into())
+            })
+        );
+        assert!(parse(&args(&["--profile", "default"])).is_err());
+        assert!(parse(&args(&["--profile"])).is_err());
+        assert!(parse(&args(&["--nope"])).is_err());
+    }
+}

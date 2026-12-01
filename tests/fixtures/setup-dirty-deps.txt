@@ -1,0 +1,1 @@
+deps/mesa has changes the patch does not: keep them with tools/patch.sh mesa

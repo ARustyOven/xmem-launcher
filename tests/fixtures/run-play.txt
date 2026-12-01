@@ -1,0 +1,4 @@
+Runtime: /HOME/.local/share/xmem-launcher/proton/GE-Proton11-15 | Binary: /SRC/target/x86_64-pc-windows-msvc/release/victory.exe
+50000 pipelines known, 50000 made before (0123456789abcdef), 0 bad, 0 refused by the host; 0 to make, 10 processes
+0 made in 3 s (0 have no host pipeline, 0 ended their process); ms each: median 0.0, p90 0.0, p99 0.0, most 0, sum 0 s
+50000 of 50000 native pipelines on disk (0 skipped as bad/hung, 0 refused by the host)

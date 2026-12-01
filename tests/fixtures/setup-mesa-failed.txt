@@ -1,0 +1,6 @@
+fetching mesa mesa-26.3.1
+building mesa
+[812/1204] Compiling C object src/amd/vulkan/libvulkan_radeon.so.p/radv_device.c.o
+FAILED: src/amd/vulkan/libvulkan_radeon.so.p/radv_device.c.o
+../src/amd/vulkan/radv_device.c:1234:5: error: use of undeclared identifier 'example'
+ninja: build stopped: subcommand failed.

@@ -1,0 +1,46 @@
+// Placeholder pages from wave 0. Each screen task replaces its page with its own file (home.slint, settings.slint…)
+// and keeps the component name, so main.slint does not change.
+import { Ink, Locale, Heading, Body } from "widgets.slint";
+
+component Placeholder inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    background: Ink.page;
+    VerticalLayout {
+        padding: 36px;
+        spacing: 12px;
+        alignment: start;
+        Heading { text: root.title; }
+        Body { text: root.body; }
+    }
+}
+
+export component HomePage inherits Placeholder {
+    title: Locale.t("Home");
+    body: Locale.t("Play, the build's status and the new commits upstream will show here.");
+}
+
+export component SettingsPage inherits Placeholder {
+    title: Locale.t("Settings");
+    body: Locale.t("Game, graphics, controller, Proton, source and launcher settings will show here.");
+}
+
+export component ProfilesPage inherits Placeholder {
+    title: Locale.t("Profiles");
+    body: Locale.t("Profiles, their Proton prefixes and save backups will show here.");
+}
+
+export component LogsPage inherits Placeholder {
+    title: Locale.t("Logs");
+    body: Locale.t("Build, shader and play logs will show here.");
+}
+
+export component SetupPage inherits Placeholder {
+    title: Locale.t("Set up");
+    body: Locale.t("The first-run wizard will show here.");
+}
+
+export component LaunchPage inherits Placeholder {
+    title: Locale.t("Working");
+    body: Locale.t("Build and launch progress will show here.");
+}
