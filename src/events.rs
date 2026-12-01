@@ -56,6 +56,11 @@ pub enum Problem {
     Exit {
         code: Option<i32>,
     },
+    /// A launcher fix (builder::fixes) could not build its tool.
+    Fix {
+        id: String,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +84,13 @@ pub enum Event {
     Line {
         job: JobId,
         text: String,
+    },
+    /// A launcher fix (builder::fixes) was applied to the next step, or found not needed.
+    Fix {
+        job: JobId,
+        id: String,
+        applied: bool,
+        why: String,
     },
     /// Why the job is about to fail (sent before its `Finished`).
     Problem {

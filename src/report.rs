@@ -131,6 +131,20 @@ impl Report {
                     self.write("progress", fields);
                 }
             }
+            Event::Fix {
+                id, applied, why, ..
+            } => {
+                let step = self.0.lock().unwrap().step.map(|(s, _)| step_name(s));
+                let mut fields = vec![
+                    ("id", json!(id)),
+                    ("applied", json!(applied)),
+                    ("why", json!(why)),
+                ];
+                if let Some(step) = step {
+                    fields.insert(0, ("step", json!(step)));
+                }
+                self.write("fix", fields);
+            }
             Event::Problem { problem, .. } => {
                 let step = self.0.lock().unwrap().step.map(|(s, _)| step_name(s));
                 let mut fields = problem_fields(problem);
@@ -212,6 +226,11 @@ fn problem_fields(problem: &Problem) -> Vec<(&'static str, Value)> {
         ],
         Problem::Setup { text } => vec![("kind", json!("setup")), ("text", json!(text))],
         Problem::Exit { code } => vec![("kind", json!("exit")), ("code", json!(code))],
+        Problem::Fix { id, text } => vec![
+            ("kind", json!("fix")),
+            ("id", json!(id)),
+            ("text", json!(text)),
+        ],
     }
 }
 

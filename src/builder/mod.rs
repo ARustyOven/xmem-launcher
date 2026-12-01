@@ -4,6 +4,7 @@
 //! tees stdout and stderr into the job's log, sends each line as an `Event::Line`, classifies it with
 //! `parser::classify`, tails `deps/<x>.log` while a Mesa or vkd3d step runs (setup.sh's `logged` sends their output
 //! there), and on cancel kills the child's whole process group.
+pub mod fixes;
 pub mod parser;
 mod runner;
 pub mod toolchain;
@@ -205,12 +206,17 @@ pub fn build(
         .unwrap_or_else(|| setup_steps(request.fsr4));
     for step in steps {
         sink.send(crate::events::Event::Step { job, step });
+        let mut env = setup_env(toolchain, request);
+        match fixes::prepare(paths, step, &log, job, sink, cancel)? {
+            Some(fixed) => env.extend(fixed),
+            None => return Ok(Outcome::Cancelled),
+        }
         let call = ScriptCall {
             program: paths.source().join("setup.sh"),
             args: vec![OsString::from(
                 step.setup_arg().expect("setup step has an argument"),
             )],
-            env: setup_env(toolchain, request),
+            env,
             cwd: paths.source(),
             log: log.clone(),
             steps: vec![step],

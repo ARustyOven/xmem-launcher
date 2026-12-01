@@ -32,7 +32,9 @@ On first launch, choose:
   tile and shortcuts start that link. The version you updated from stays for Settings → Updates → Roll back.
 
 The first build needs the Arch-family build tools the setup step lists (Mesa and vkd3d-proton are built from
-source). Arch and its derivatives are the supported hosts for now.
+source). Arch and its derivatives are the supported hosts for now. When a system's own libraries are too old for upstream's Mesa (Ubuntu
+26.04 LTS: libdrm and wayland-scanner), the launcher builds newer ones for that build only, from checksummed release
+tarballs into its cache ([assets/fixes.json](assets/fixes.json)); the build log and its JSON report say so.
 
 ## Command line
 
