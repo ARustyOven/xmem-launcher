@@ -44,12 +44,12 @@ component StatusRow inherits HorizontalLayout {
 }
 component FeedEntry inherits Rectangle {
     in property <FeedRow> data;
-    min-height: 70px; background: data.installed ? Ink.well : transparent;
+    height: 70px; background: data.installed ? Ink.well : transparent;
     HorizontalLayout { padding-left: 22px; padding-right: 22px; padding-top: 11px; padding-bottom: 11px; spacing: 12px;
-        Mono { width: 74px; text: data.sha; color: data.installed ? Ink.muted : Ink.link; vertical-alignment: top; }
+        Mono { width: 74px; text: data.sha; color: data.installed ? Ink.muted : Ink.link; vertical-alignment: center; }
         VerticalLayout { spacing: 4px; horizontal-stretch: 1;
-            Text { text: Locale.t(data.title); color: data.installed ? Ink.muted : Ink.text; font-size: 15px; wrap: word-wrap; }
-            Text { text: Locale.t(data.detail); color: Ink.muted; font-size: 13px; }
+            Text { text: Locale.t(data.title); color: data.installed ? Ink.muted : Ink.text; font-size: 15px; overflow: elide; vertical-alignment: center; }
+            Text { text: Locale.t(data.detail); color: Ink.muted; font-size: 13px; overflow: elide; vertical-alignment: center; }
         }
     }
 }
@@ -79,7 +79,7 @@ export component HomePage inherits Rectangle {
                     if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
                 }
                 Card {
-                    height: parent.height - 219px;
+                    vertical-stretch: 0;
                     VerticalLayout {
                         StatusRow { title: "Game files"; detail: HomeView.game-status; warning: HomeView.game-warning; link: "Change"; clicked => { HomeView.change-game(); } }
                         Rectangle { height: 1px; background: Ink.line; }
