@@ -11,6 +11,7 @@ mod builder;
 mod controller;
 mod desktop;
 mod events;
+mod flows;
 mod fsx;
 mod i18n;
 mod jobs;

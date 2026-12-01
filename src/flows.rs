@@ -1,0 +1,267 @@
+//! What Update, the first build, Play and Prepare shaders do, as job bodies. Views start them with
+//! `ctx.jobs.spawn(kind, sink, flows::…(…))`; the closures own copies of what they need, so they run on job threads.
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+use crate::builder::toolchain::Toolchain;
+use crate::builder::{self, BuildRequest, Step};
+use crate::events::{Event, EventSink, Outcome};
+use crate::jobs::{CancelToken, JobId};
+use crate::paths::Paths;
+use crate::play::{self, RunMode};
+use crate::prefs::Upstream;
+use crate::profiles::{Profile, ProfileStore, ProtonChoice};
+use crate::proton;
+use crate::settings::{self, Catalog, LauncherKeys};
+use crate::source::Source;
+
+/// The files run.sh needs in a dump (`$GAME/game_scarlett_master.exe`, `$GAME/shaders.rpf`).
+pub const GAME_FILES: &[&str] = &["game_scarlett_master.exe", "shaders.rpf"];
+
+/// Which of GAME_FILES `dir` lacks.
+pub fn missing_game_files(dir: &Path) -> Vec<&'static str> {
+    GAME_FILES
+        .iter()
+        .copied()
+        .filter(|f| !dir.join(f).is_file())
+        .collect()
+}
+
+/// The Proton folder a profile runs with.
+pub fn proton_dir(paths: &Paths, profile: &Profile) -> Result<PathBuf> {
+    match &profile.proton {
+        ProtonChoice::LatestGe => proton::newest_managed(paths)
+            .map(|p| p.path)
+            .context("No GE-Proton downloaded yet. Download one in Settings, Proton."),
+        ProtonChoice::Path { path } => {
+            if !proton::is_proton(path) {
+                bail!(
+                    "{} is not a Proton (it has no files/bin/wine).",
+                    path.display()
+                );
+            }
+            Ok(path.clone())
+        }
+    }
+}
+
+/// Whether the profile's settings need `setup.sh fsr4` (a setting with `needs = "fsr4"` away from its default).
+pub fn needs_fsr4(catalog: &Catalog, profile: &Profile) -> bool {
+    catalog.setting.iter().any(|s| {
+        s.needs.as_deref() == Some("fsr4")
+            && profile
+                .settings
+                .curated
+                .get(&s.key)
+                .is_some_and(|v| *v != s.default)
+    })
+}
+
+/// Makes the scripts use this profile: checks its game files, renders run.conf, activates it.
+pub fn prepare(paths: &Paths, catalog: &Catalog, profile: &Profile) -> Result<()> {
+    let game = profile
+        .game_dir
+        .as_deref()
+        .context("Choose your game files first.")?;
+    let missing = missing_game_files(game);
+    if !missing.is_empty() {
+        bail!(
+            "{} is missing from {}.",
+            missing.join(" and "),
+            game.display()
+        );
+    }
+    let proton = proton_dir(paths, profile)?;
+    let run_conf = settings::render_run_conf(
+        catalog,
+        &LauncherKeys {
+            game,
+            proton: &proton,
+        },
+        &profile.settings,
+    );
+    ProfileStore { paths }.activate(&profile.id, &run_conf)
+}
+
+/// Update and the first build: clone or fetch → the pin or the branch head → checkout → prepare → setup.sh steps.
+pub fn build_job(
+    paths: Paths,
+    upstream: Upstream,
+    pin: Option<String>,
+    catalog: Catalog,
+    profile: Profile,
+    toolchain: Box<dyn Toolchain>,
+) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
+    move |job, sink, cancel| {
+        sink.send(Event::Step {
+            job,
+            step: Step::Source,
+        });
+        let source = Source {
+            paths: &paths,
+            upstream: &upstream,
+        };
+        source.ensure_cloned()?;
+        source.fetch()?;
+        if cancel.is_cancelled() {
+            return Ok(Outcome::Cancelled);
+        }
+        let sha = source.target(pin.as_deref())?;
+        source.checkout(&sha)?;
+        prepare(&paths, &catalog, &profile)?;
+        let request = BuildRequest {
+            sha,
+            fsr4: needs_fsr4(&catalog, &profile),
+        };
+        builder::build(&paths, &request, toolchain.as_ref(), job, sink, cancel)
+    }
+}
+
+/// Play or Prepare shaders for a profile on the current build.
+pub fn run_job(
+    paths: Paths,
+    catalog: Catalog,
+    profile: Profile,
+    mode: RunMode,
+) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
+    move |job, sink, cancel| {
+        if builder::BuildRecord::load(&paths)?.is_none() {
+            bail!("Nothing is built yet. Build first.");
+        }
+        prepare(&paths, &catalog, &profile)?;
+        play::run(&paths, mode, job, sink, cancel)
+    }
+}
+
+/// Fetch for the commit feed (a `JobKind::Fetch` job: not exclusive).
+pub fn fetch_job(
+    paths: Paths,
+    upstream: Upstream,
+) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
+    move |_, sink, _| {
+        let source = Source {
+            paths: &paths,
+            upstream: &upstream,
+        };
+        source.ensure_cloned()?;
+        source.fetch()?;
+        sink.send(Event::FeedChanged);
+        Ok(Outcome::Done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builder::toolchain::HostToolchain;
+    use crate::events::EventSink;
+    use crate::testkit::{TempHome, fake_upstream};
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake_proton(paths: &Paths) -> PathBuf {
+        let dir = paths.protons().join("GE-Proton11-15");
+        std::fs::create_dir_all(dir.join("files/bin")).unwrap();
+        let wine = dir.join("files/bin/wine");
+        std::fs::write(&wine, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("version"), "1 GE-Proton11-15\n").unwrap();
+        dir
+    }
+
+    fn profile_with_game(home: &TempHome) -> Profile {
+        let game = home.dir.path().join("dump");
+        std::fs::create_dir_all(&game).unwrap();
+        for f in GAME_FILES {
+            std::fs::write(game.join(f), "").unwrap();
+        }
+        let mut profile = ProfileStore { paths: &home.paths }
+            .ensure_default()
+            .unwrap();
+        profile.game_dir = Some(game);
+        profile
+    }
+
+    #[test]
+    fn prepare_checks_game_files_and_proton() {
+        let home = TempHome::new();
+        let catalog = Catalog::builtin().unwrap();
+        let mut profile = profile_with_game(&home);
+        assert!(
+            prepare(&home.paths, &catalog, &profile)
+                .unwrap_err()
+                .to_string()
+                .contains("GE-Proton")
+        );
+        let proton = fake_proton(&home.paths);
+        std::fs::create_dir_all(home.paths.source()).unwrap();
+        prepare(&home.paths, &catalog, &profile).unwrap();
+        let conf = std::fs::read_to_string(home.paths.run_conf()).unwrap();
+        assert!(
+            conf.contains(&format!("PROTON='{}'", proton.display())),
+            "{conf}"
+        );
+        assert!(
+            std::fs::read_link(home.paths.state_link())
+                .unwrap()
+                .ends_with("profiles/default/state")
+        );
+        std::fs::remove_file(profile.game_dir.as_ref().unwrap().join("shaders.rpf")).unwrap();
+        assert!(
+            prepare(&home.paths, &catalog, &profile)
+                .unwrap_err()
+                .to_string()
+                .contains("shaders.rpf")
+        );
+        profile.game_dir = None;
+        assert!(prepare(&home.paths, &catalog, &profile).is_err());
+    }
+
+    #[test]
+    fn build_job_checks_out_the_pin_and_runs_setup() {
+        let home = TempHome::new();
+        let repo = fake_upstream(home.dir.path(), 3);
+        let first = String::from_utf8(
+            std::process::Command::new("git")
+                .args(["rev-list", "--max-parents=0", "HEAD"])
+                .current_dir(&repo)
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        fake_proton(&home.paths);
+        let catalog = Catalog::builtin().unwrap();
+        let profile = profile_with_game(&home);
+        let upstream = Upstream {
+            url: repo.display().to_string(),
+            branch: "main".into(),
+        };
+        // Every tool "present": the toolchain looks in a folder of empty executables.
+        let bin = home.dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for tool in crate::builder::toolchain::SETUP_TOOLS {
+            let p = bin.join(tool);
+            std::fs::write(&p, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let toolchain = Box::new(HostToolchain {
+            path: Some(bin.into_os_string()),
+        });
+        let job = build_job(
+            home.paths.clone(),
+            upstream,
+            Some(first[..8].into()),
+            catalog,
+            profile,
+            toolchain,
+        );
+        let (sink, _) = EventSink::collecting();
+        let outcome = job(JobId::next(), &sink, &CancelToken::new()).unwrap();
+        assert_eq!(outcome, Outcome::Done);
+        let record = builder::BuildRecord::load(&home.paths).unwrap().unwrap();
+        assert_eq!(record.sha, first);
+    }
+}

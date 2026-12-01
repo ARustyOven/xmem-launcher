@@ -184,7 +184,7 @@ pub fn build(
     Ok(Outcome::Done)
 }
 
-fn utc_timestamp() -> String {
+pub(crate) fn utc_timestamp() -> String {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
     if unsafe { libc::gmtime_r(&now, tm.as_mut_ptr()) }.is_null() {

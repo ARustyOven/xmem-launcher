@@ -68,9 +68,18 @@ pub fn run_script(
             Ok(())
         });
     }
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("start {}", call.program.display()))?;
+    // A script written moments ago can still be open for writing in a child another thread forked (ETXTBSY);
+    // that clears as soon as that child execs, so try again for a moment.
+    let mut tries = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 50 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(10));
+            }
+            other => break other.with_context(|| format!("start {}", call.program.display()))?,
+        }
+    };
     let pid = child.id() as i32;
     let mut group_guard = ProcessGroupGuard { pid, active: true };
     let stdout = child.stdout.take().context("capture script stdout")?;
