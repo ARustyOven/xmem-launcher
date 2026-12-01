@@ -324,7 +324,9 @@ export component RadioRow inherits Pressable {
 export component TextLink inherits Pressable {
     in property <string> label;
     height: 32px; accessible-role: button; accessible-label: Locale.t(label);
-    Text { text: Locale.t(root.label); color: Ink.link; font-size: 14px; vertical-alignment: center; }
+    // Without a width of its own, the link is as wide as its text, so it starts where its column does.
+    preferred-width: link-text.preferred-width;
+    link-text := Text { text: Locale.t(root.label); color: Ink.link; font-size: 14px; vertical-alignment: center; }
 }
 
 // Small outlined remove icon button.

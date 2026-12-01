@@ -41,7 +41,7 @@ export component StoragePanel inherits Rectangle {
                             width: 116px; label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy;
                             activate => { StorageView.review(row.key); }
                         }
-                        if !row.removable: Text { width: 116px; text: Locale.t("Kept"); color: Ink.muted; horizontal-alignment: center; vertical-alignment: center; }
+                        if !row.removable: Text { width: 116px; text: Locale.t("Kept"); color: Ink.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }

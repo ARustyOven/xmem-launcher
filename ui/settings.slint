@@ -346,7 +346,7 @@ export component SettingsPage inherits Rectangle {
                         }
                     }
                     if SettingsView.section == "Advanced" && SettingsView.advanced-error-index == -1: Text { text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; }
-                    if SettingsView.section != "Advanced": HorizontalLayout { horizontal-stretch: 1; TextLink { width: 260px; horizontal-stretch: 0; label: "Reset this page to upstream defaults"; activate => { SettingsView.reset-page(); } } Rectangle { horizontal-stretch: 1; } }
+                    if SettingsView.section != "Advanced": HorizontalLayout { horizontal-stretch: 1; TextLink { horizontal-stretch: 0; label: "Reset this page to upstream defaults"; activate => { SettingsView.reset-page(); } } Rectangle { horizontal-stretch: 1; } }
                     if SettingsView.message != "" && SettingsView.section != "Advanced": Body { text: SettingsView.message; }
                 }
             }
