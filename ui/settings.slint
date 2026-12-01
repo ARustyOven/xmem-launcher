@@ -142,8 +142,8 @@ component ProtonCard inherits Rectangle {
             ScrollView {
                 height: root.list-height;
                 // The content's own height, so rows keep their size and the list scrolls instead of squeezing them.
-                viewport-height: proton-list.preferred-height;
-                viewport-width: self.visible-width;
+                content-height: proton-list.preferred-height;
+                content-width: self.visible-width;
                 proton-list := VerticalLayout {
                     width: parent.width;
                     alignment: start;

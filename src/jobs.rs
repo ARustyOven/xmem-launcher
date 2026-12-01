@@ -161,8 +161,17 @@ mod tests {
             })
             .unwrap();
         release.send(()).unwrap();
+        // A job leaves `running` just before its Finished is sent, so wait for both Finished events, not for an
+        // empty registry.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !jobs.running().is_empty() && std::time::Instant::now() < deadline {
+        let finished_count = || {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|e| matches!(e, Event::Finished { .. }))
+                .count()
+        };
+        while finished_count() < 2 && std::time::Instant::now() < deadline {
             std::thread::yield_now();
         }
         let seen = seen.lock().unwrap();
