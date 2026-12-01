@@ -57,6 +57,8 @@ export component AppWindow inherits Window {
                 spacing: 4px;
                 Text {
                     text: "xmem";
+                    horizontal-stretch: 0;
+                    width: self.preferred-width;
                     color: Ink.spectrum;
                     font-size: 22px;
                     font-weight: 800;
@@ -94,7 +96,11 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if Shell.page != Page.setup: ProfileChip { y: (parent.height - self.height) / 2; }
+                if Shell.page != Page.setup: ProfileChip {
+                    y: (parent.height - self.height) / 2;
+                    horizontal-stretch: 0;
+                    width: self.min-width;
+                }
             }
         }
         if Shell.page == Page.home: HomePage { vertical-stretch: 1; }
