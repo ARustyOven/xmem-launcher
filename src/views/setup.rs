@@ -106,11 +106,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let install_choice_visible = crate::paths::needs_install_choice(&ctx.paths, &env);
     let profile = ctx.active_profile().ok();
     let home = proton::steam_home();
-    let selected = profile
-        .as_ref()
-        .map(|p| p.proton.clone())
-        .unwrap_or(ProtonChoice::LatestGe);
-    let mut detected = proton::detect(&ctx.paths, &home);
+    let (latest, mut detected) = proton::detect_besides_latest(&ctx.paths, &home);
+    let selected = proton::as_latest_if_same(
+        profile
+            .as_ref()
+            .map(|p| p.proton.clone())
+            .unwrap_or(ProtonChoice::LatestGe),
+        latest.as_ref(),
+    );
     ensure_selected_proton(&mut detected, &selected);
     let (initial_proton_options, selected_index) = make_proton_options(&detected, &selected);
     let initial_proton_details = proton_details(&detected, &ctx.paths);
@@ -605,7 +608,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 match outcome {
                     Outcome::Done => {
                         let mut selection = selection_cb.borrow_mut();
-                        selection.detected = proton::detect(&ctx.paths, &proton::steam_home());
+                        selection.detected =
+                            proton::detect_besides_latest(&ctx.paths, &proton::steam_home()).1;
                         selection.selected = ProtonChoice::LatestGe;
                         if let Some(profile) = selection.profile.as_mut() {
                             profile.proton = ProtonChoice::LatestGe;

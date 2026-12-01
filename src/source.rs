@@ -411,6 +411,11 @@ fn dirty_paths(source: &Path) -> Result<Vec<String>> {
             continue;
         }
         let path = String::from_utf8_lossy(&record[3..]).into_owned();
+        // The launcher's own files: run.conf, and `local`, the symlink to the profile's state. Upstream's .gitignore
+        // has `/local/`, which matches only a directory, so git still reports the symlink.
+        if path == "run.conf" || path == "local" {
+            continue;
+        }
         paths.push(path);
         if (record[0] == b'R' || record[1] == b'R' || record[0] == b'C' || record[1] == b'C')
             && let Some(original) = records.next()
@@ -513,8 +518,11 @@ mod tests {
         source.fetch().unwrap();
         let prior = source.target(None).unwrap();
         fs::write(home.paths.source().join("run.conf"), "GAME='fixture'\n").unwrap();
-        fs::create_dir_all(home.paths.source().join("local")).unwrap();
-        fs::write(home.paths.source().join("local/state"), "state").unwrap();
+        // `local` is a symlink to the profile's state, as the launcher makes it; upstream's `/local/` does not
+        // cover a symlink.
+        let state = home.dir.path().join("profile-state");
+        fs::create_dir_all(&state).unwrap();
+        std::os::unix::fs::symlink(&state, home.paths.source().join("local")).unwrap();
         fs::create_dir_all(home.paths.source().join("deps")).unwrap();
         fs::write(home.paths.source().join("deps/data"), "data").unwrap();
         assert!(source.state(10).unwrap().dirty.is_empty());

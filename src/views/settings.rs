@@ -750,18 +750,20 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let proton_label =
         crate::proton::latest_ge_detail(crate::proton::newest_ge_here(&ctx.paths).as_ref());
     view.set_proton_status(proton_label.into());
+    let (latest, others) =
+        crate::proton::detect_besides_latest(&ctx.paths, &crate::proton::steam_home());
     view.set_proton_choice(
-        match ctx.active_profile().map(|p| p.proton) {
+        match ctx
+            .active_profile()
+            .map(|p| crate::proton::as_latest_if_same(p.proton, latest.as_ref()))
+        {
             Ok(ProtonChoice::LatestGe) => "latest".into(),
             Ok(ProtonChoice::Path { path }) => path.to_string_lossy().into_owned(),
             Err(_) => "".into(),
         }
         .into(),
     );
-    let detected = proton_rows(&crate::proton::detect(
-        &ctx.paths,
-        &crate::proton::steam_home(),
-    ));
+    let detected = proton_rows(&others);
     view.set_protons(ModelRc::new(VecModel::from(detected)));
     // The history is intentionally read on the UI thread as required by the screen contract.
     let prefs = ctx.prefs.borrow();

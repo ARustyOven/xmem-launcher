@@ -630,6 +630,34 @@ pub fn steam_home() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// "Latest GE-Proton" and every other Proton on this computer, without the one Latest already is, so the list never
+/// shows the same install twice.
+pub fn detect_besides_latest(
+    paths: &Paths,
+    home: &Path,
+) -> (Option<ProtonInstall>, Vec<ProtonInstall>) {
+    let all = detect(paths, home);
+    let latest = newest_ge_in(all.clone());
+    let others = all
+        .into_iter()
+        .filter(|p| latest.as_ref().is_none_or(|l| l.path != p.path))
+        .collect();
+    (latest, others)
+}
+
+/// A profile set to the very folder Latest resolves to is shown, and saved, as Latest.
+pub fn as_latest_if_same(
+    choice: crate::profiles::ProtonChoice,
+    latest: Option<&ProtonInstall>,
+) -> crate::profiles::ProtonChoice {
+    match &choice {
+        crate::profiles::ProtonChoice::Path { path } if latest.is_some_and(|l| &l.path == path) => {
+            crate::profiles::ProtonChoice::LatestGe
+        }
+        _ => choice,
+    }
+}
+
 /// The newest GE-Proton for this process's HOME.
 pub fn newest_ge_here(paths: &Paths) -> Option<ProtonInstall> {
     newest_ge(paths, &steam_home())
@@ -666,6 +694,29 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::os::unix::fs::PermissionsExt;
     use std::thread;
+
+    #[test]
+    fn a_choice_of_the_latest_folder_reads_as_latest() {
+        use crate::profiles::ProtonChoice;
+        let latest = ProtonInstall {
+            name: "Proton-GE Latest".into(),
+            path: PathBuf::from("/steam/Proton-GE Latest"),
+            origin: ProtonOrigin::CompatTool,
+            ge: GeVersion::parse("GE-Proton11-15"),
+        };
+        let same = ProtonChoice::Path {
+            path: latest.path.clone(),
+        };
+        assert_eq!(
+            as_latest_if_same(same, Some(&latest)),
+            ProtonChoice::LatestGe
+        );
+        let other = ProtonChoice::Path {
+            path: PathBuf::from("/steam/Proton-CachyOS"),
+        };
+        assert_eq!(as_latest_if_same(other.clone(), Some(&latest)), other);
+        assert_eq!(as_latest_if_same(other.clone(), None), other);
+    }
 
     #[test]
     fn latest_ge_is_the_newest_usable_ge_anywhere() {
