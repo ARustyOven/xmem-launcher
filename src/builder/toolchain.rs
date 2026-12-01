@@ -82,8 +82,36 @@ impl Toolchain for HostToolchain {
 
 /// The Arch packages that provide `tools`, for the `yay -S …` line (task 1C fills the table).
 pub fn arch_packages(tools: &[String]) -> Vec<&'static str> {
-    let _ = tools;
-    todo!("1C")
+    let mut packages = Vec::new();
+    for tool in tools {
+        let package = match tool.as_str() {
+            "git" => "git",
+            "curl" => "curl",
+            "unzip" => "unzip",
+            "tar" => "tar",
+            "xz" => "xz",
+            "python3" => "python",
+            "ninja" => "ninja",
+            "glslangValidator" => "glslang",
+            "clang-cl" => "clang",
+            "lld-link" => "lld",
+            "llvm-lib" => "llvm",
+            "x86_64-w64-mingw32-gcc" => "mingw-w64-gcc",
+            "x86_64-w64-mingw32-strip" => "mingw-w64-binutils",
+            "widl" => "wine",
+            "cargo" | "rustup" => "rustup",
+            "make" => "make",
+            "flex" => "flex",
+            "bison" => "bison",
+            "systemd-run" => "systemd",
+            "unshare" => "util-linux",
+            _ => continue,
+        };
+        if !packages.contains(&package) {
+            packages.push(package);
+        }
+    }
+    packages
 }
 
 #[cfg(test)]
@@ -106,6 +134,37 @@ mod tests {
         assert_eq!(
             HostToolchain { path: None }.missing().len(),
             SETUP_TOOLS.len()
+        );
+    }
+
+    #[test]
+    fn arch_package_mapping_is_ordered_deduplicated_and_skips_unknown_tools() {
+        let tools = [
+            "clang-cl",
+            "cargo",
+            "rustup",
+            "widl",
+            "unknown",
+            "lld-link",
+            "clang-cl",
+            "x86_64-w64-mingw32-gcc",
+            "x86_64-w64-mingw32-strip",
+            "systemd-run",
+            "unshare",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            arch_packages(&tools),
+            [
+                "clang",
+                "rustup",
+                "wine",
+                "lld",
+                "mingw-w64-gcc",
+                "mingw-w64-binutils",
+                "systemd",
+                "util-linux"
+            ]
         );
     }
 }

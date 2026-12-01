@@ -5,6 +5,7 @@
 //! `parser::classify`, tails `deps/<x>.log` while a Mesa or vkd3d step runs (setup.sh's `logged` sends their output
 //! there), and on cancel kills the child's whole process group.
 pub mod parser;
+mod runner;
 pub mod toolchain;
 
 use std::ffi::OsString;
@@ -29,6 +30,8 @@ pub enum Step {
     Dlls,
     Mesa,
     Vkd3d,
+    /// The optional `setup.sh wine` path; the launcher normally uses Proton instead.
+    Wineserver,
     Prefix,
     Victory,
     Fsr4,
@@ -45,6 +48,7 @@ impl Step {
             Step::Dlls => "dlls",
             Step::Mesa => "mesa",
             Step::Vkd3d => "vkd3d",
+            Step::Wineserver => "wine",
             Step::Prefix => "prefix",
             Step::Victory => "victory",
             Step::Fsr4 => "fsr4",
@@ -101,8 +105,7 @@ pub fn run_script(
     sink: &EventSink,
     cancel: &CancelToken,
 ) -> Result<Outcome> {
-    let _ = (call, job, sink, cancel);
-    todo!("1C")
+    runner::run_script(call, job, sink, cancel)
 }
 
 /// What `source/` was last built from (`launcher/build.json`). Written only after every step succeeded.
@@ -138,13 +141,124 @@ pub fn build(
     sink: &EventSink,
     cancel: &CancelToken,
 ) -> Result<Outcome> {
-    let _ = (paths, request, toolchain, job, sink, cancel);
-    todo!("1C")
+    use std::ffi::OsString;
+
+    sink.send(crate::events::Event::Step {
+        job,
+        step: Step::Prerequisites,
+    });
+    let missing = toolchain.missing();
+    if !missing.is_empty() {
+        return Ok(Outcome::Failed {
+            message: crate::builder::runner::missing_tools_message(&missing),
+            tail: Vec::new(),
+        });
+    }
+    let log = paths.logs().join(format!("build-{}.log", utc_timestamp()));
+    for step in setup_steps(request.fsr4) {
+        sink.send(crate::events::Event::Step { job, step });
+        let call = ScriptCall {
+            program: paths.source().join("setup.sh"),
+            args: vec![OsString::from(
+                step.setup_arg().expect("setup step has an argument"),
+            )],
+            env: toolchain.env(),
+            cwd: paths.source(),
+            log: log.clone(),
+            steps: vec![step],
+        };
+        let outcome = run_script(&call, job, sink, cancel)?;
+        if outcome != Outcome::Done {
+            return Ok(outcome);
+        }
+    }
+    let record = BuildRecord {
+        sha: request.sha.clone(),
+        built_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        fsr4: request.fsr4,
+    };
+    crate::fsx::write_json(&paths.build_record(), &record)?;
+    Ok(Outcome::Done)
+}
+
+fn utc_timestamp() -> String {
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    if unsafe { libc::gmtime_r(&now, tm.as_mut_ptr()) }.is_null() {
+        return "19700101-000000".to_owned();
+    }
+    let tm = unsafe { tm.assume_init() };
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct FakeToolchain {
+        missing: Vec<String>,
+        env: Vec<(OsString, OsString)>,
+    }
+
+    impl Toolchain for FakeToolchain {
+        fn name(&self) -> &str {
+            "fake"
+        }
+        fn missing(&self) -> Vec<String> {
+            self.missing.clone()
+        }
+        fn env(&self) -> Vec<(OsString, OsString)> {
+            self.env.clone()
+        }
+    }
+
+    fn fake_paths(
+        fail_step: Option<&str>,
+        fixture: Option<&str>,
+    ) -> (crate::testkit::TempHome, FakeToolchain) {
+        let home = crate::testkit::TempHome::new();
+        let source = home.paths.source();
+        std::fs::create_dir_all(&source).unwrap();
+        let upstream = crate::testkit::fake_upstream(home.dir.path(), 1);
+        std::fs::copy(upstream.join("setup.sh"), source.join("setup.sh")).unwrap();
+        let script = "#!/bin/sh\necho \"args: $*\"\nif [ \"${FAIL_STEP:-}\" = \"$1\" ]; then cat \"$FAIL_FIXTURE\"; exit 1; fi\n";
+        std::fs::write(source.join("setup.sh"), script).unwrap();
+        std::fs::set_permissions(
+            source.join("setup.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let mut env = Vec::new();
+        if let Some(step) = fail_step {
+            env.push(("FAIL_STEP".into(), step.into()));
+        }
+        if let Some(fixture) = fixture {
+            env.push((
+                "FAIL_FIXTURE".into(),
+                crate::testkit::fixture(fixture).into_os_string(),
+            ));
+        }
+        (
+            home,
+            FakeToolchain {
+                missing: Vec::new(),
+                env,
+            },
+        )
+    }
 
     #[test]
     fn steps_follow_setup_sh() {
@@ -157,5 +271,116 @@ mod tests {
             ["sdk", "dlls", "mesa", "vkd3d", "prefix", "victory", "fsr4"]
         );
         assert!(!setup_steps(false).contains(&Step::Fsr4));
+    }
+
+    #[test]
+    fn build_checks_prerequisites_without_starting_setup() {
+        let (home, _) = fake_paths(None, None);
+        let tools = FakeToolchain {
+            missing: vec!["clang-cl".into()],
+            env: vec![],
+        };
+        let (sink, events) = EventSink::collecting();
+        let result = build(
+            &home.paths,
+            &BuildRequest {
+                sha: "abc".into(),
+                fsr4: false,
+            },
+            &tools,
+            JobId(10),
+            &sink,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert!(
+            matches!(result, Outcome::Failed { message, tail } if message.contains("yay -S clang") && tail.is_empty())
+        );
+        assert!(!home.paths.logs().exists());
+        assert!(events.lock().unwrap().iter().any(|e| matches!(
+            e,
+            crate::events::Event::Step {
+                step: Step::Prerequisites,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn build_runs_steps_in_order_and_records_only_success() {
+        let (home, tools) = fake_paths(None, None);
+        let (sink, _) = EventSink::collecting();
+        let request = BuildRequest {
+            sha: "0123456789abcdef".into(),
+            fsr4: true,
+        };
+        assert_eq!(
+            build(
+                &home.paths,
+                &request,
+                &tools,
+                JobId(11),
+                &sink,
+                &CancelToken::new()
+            )
+            .unwrap(),
+            Outcome::Done
+        );
+        let log = std::fs::read_to_string(
+            std::fs::read_dir(home.paths.logs())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        let args: Vec<_> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("args: "))
+            .collect();
+        assert_eq!(
+            args,
+            ["sdk", "dlls", "mesa", "vkd3d", "prefix", "victory", "fsr4"]
+        );
+        let record = BuildRecord::load(&home.paths).unwrap().unwrap();
+        assert_eq!(record.sha, request.sha);
+        assert!(record.fsr4);
+    }
+
+    #[test]
+    fn build_stops_at_first_failing_step_and_does_not_write_record() {
+        let (home, tools) = fake_paths(Some("mesa"), Some("setup-dirty-deps.txt"));
+        let (sink, _) = EventSink::collecting();
+        let result = build(
+            &home.paths,
+            &BuildRequest {
+                sha: "abc".into(),
+                fsr4: false,
+            },
+            &tools,
+            JobId(12),
+            &sink,
+            &CancelToken::new(),
+        )
+        .unwrap();
+        assert!(
+            matches!(result, Outcome::Failed { message, .. } if message.starts_with("deps/mesa has changes"))
+        );
+        let log = std::fs::read_to_string(
+            std::fs::read_dir(home.paths.logs())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        let args: Vec<_> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("args: "))
+            .collect();
+        assert_eq!(args, ["sdk", "dlls", "mesa"]);
+        assert_eq!(BuildRecord::load(&home.paths).unwrap(), None);
     }
 }
