@@ -87,6 +87,7 @@ pub fn run(software_renderer: bool) -> Result<()> {
         !prefs.set_up || paths::needs_install_choice(&paths, &|n| std::env::var_os(n));
     let window = AppWindow::new().context("make the launcher window")?;
     let _ctx = build(&window, paths, prefs)?;
+    crate::controller::start(window.as_weak());
     window
         .global::<Shell>()
         .set_page(if needs_setup { Page::Setup } else { Page::Home });
@@ -96,7 +97,7 @@ pub fn run(software_renderer: bool) -> Result<()> {
 /// Everything the window needs before it shows: Locale, the context, the header, every view's `install`.
 fn build(window: &AppWindow, paths: Paths, prefs: Prefs) -> Result<Rc<AppContext>> {
     let locale = window.global::<Locale>();
-    locale.set_language(prefs.language.clone().unwrap_or_default().into());
+    locale.set_language(crate::i18n::initial(prefs.language.as_deref()).into());
     locale.on_lookup(|language, source| crate::i18n::lookup(&language, &source).into());
     locale.on_fill(|text, name, value| crate::i18n::fill(&text, &name, &value).into());
 
