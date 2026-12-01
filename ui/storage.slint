@@ -1,6 +1,5 @@
 // Storage: measured folders and explicit cleanup confirmation.
-import { Ink, Locale, Heading, Body, Action, ActionKind, Pressable } from "widgets.slint";
-import { ScrollView } from "std-widgets.slint";
+import { Ink, Locale, Body, Action, ActionKind, Card, CardRow, PageScaffold } from "widgets.slint";
 
 export struct StorageRow { key: string, label: string, size: string, note: string, removable: bool }
 
@@ -19,70 +18,52 @@ export global StorageView {
 
 export component StoragePanel inherits Rectangle {
     background: transparent;
-    clip: true;
+    height: 70px + StorageView.rows.length * 82px + (StorageView.status != "" ? 28px : 0px);
     VerticalLayout {
-        padding-top: 24px; padding-left: 28px; padding-right: 28px; padding-bottom: 18px;
-        spacing: 14px;
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        padding-bottom: 12px; spacing: 12px;
         HorizontalLayout {
-            Heading { text: Locale.t("Storage"); vertical-alignment: center; }
+            height: 44px; spacing: 8px;
             Rectangle { horizontal-stretch: 1; }
-            Action { label: Locale.t("Refresh"); kind: ActionKind.secondary; enabled: !StorageView.busy; activate => { StorageView.refresh(); } }
-            Action { label: Locale.t("Clean all"); kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.review("all"); } }
+            Action { label: "Refresh"; kind: ActionKind.secondary; enabled: !StorageView.busy; activate => { StorageView.refresh(); } }
+            Action { label: "Clean all"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.review("all"); } }
         }
-        if StorageView.status != "": Body { text: Locale.t(StorageView.status); }
-        ScrollView {
-            vertical-stretch: 1;
+        if StorageView.status != "": Body { text: StorageView.status; }
+        Card {
+            horizontal-stretch: 1;
             VerticalLayout {
-                spacing: 0px;
-                Rectangle { background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 8px;
-                VerticalLayout {
-                for row[index] in StorageView.rows: Rectangle {
-                    height: 76px;
+                for row[index] in StorageView.rows: CardRow {
+                    horizontal-stretch: 1; title: row.label; help: row.note; divider: index < StorageView.rows.length - 1;
                     HorizontalLayout {
-                        padding-left: 14px; padding-right: 10px; spacing: 14px;
-                        VerticalLayout {
-                            vertical-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            Text { text: Locale.t(row.label); color: Ink.text; font-weight: 650; }
-                            Body { text: Locale.t(row.note); font-size: 13px; }
-                        }
-                        Text { text: row.size; color: Ink.text; vertical-alignment: center; width: 112px; horizontal-alignment: right; }
+                        width: 250px; spacing: 12px; alignment: center;
+                        Text { width: 112px; text: row.size; color: Ink.text; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
                         if row.removable: Action {
-                            width: 100px;
-                            label: Locale.t("Clean up"); kind: ActionKind.danger; enabled: !StorageView.busy;
+                            width: 116px; label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy;
                             activate => { StorageView.review(row.key); }
                         }
-                        if !row.removable: Text { text: Locale.t("Kept"); color: Ink.muted; vertical-alignment: center; width: 100px; horizontal-alignment: center; }
+                        if !row.removable: Text { width: 116px; text: Locale.t("Kept"); color: Ink.muted; horizontal-alignment: center; vertical-alignment: center; }
                     }
-                    if index < StorageView.rows.length - 1: Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: Ink.line; }
-                }
-                }
                 }
             }
         }
     }
-
     if StorageView.confirming: Rectangle {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         background: #000000aa;
         Rectangle {
             x: (parent.width - min(540px, parent.width - 32px)) / 2;
             y: (parent.height - 300px) / 2;
-            width: min(540px, parent.width - 32px);
-            height: 300px;
-            background: Ink.raised;
-            border-color: Ink.line; border-width: 1px; border-radius: 10px;
+            width: min(540px, parent.width - 32px); height: 300px;
+            background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
             VerticalLayout {
                 padding: 22px; spacing: 13px;
-                Heading { text: Locale.t("Clean up storage?"); font-size: 24px; }
+                Text { text: Locale.t("Clean up storage?"); color: Ink.text; font-size: 24px; font-weight: 700; }
                 Body { text: StorageView.pending-list; wrap: word-wrap; vertical-stretch: 1; }
                 if StorageView.busy: Body { text: Locale.t("Cleanup is unavailable while a build or game is running."); color: Ink.warn-text; }
                 HorizontalLayout {
-                    horizontal-stretch: 1;
-                    Rectangle { horizontal-stretch: 1; }
-                    Action { label: Locale.t("Cancel"); kind: ActionKind.secondary; activate => { StorageView.cancel(); } }
-                    Action { label: Locale.t("Clean up"); kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.clean(StorageView.pending-key); } }
+                    horizontal-stretch: 1; Rectangle { horizontal-stretch: 1; }
+                    Action { label: "Cancel"; kind: ActionKind.secondary; activate => { StorageView.cancel(); } }
+                    Action { label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.clean(StorageView.pending-key); } }
                 }
             }
         }
