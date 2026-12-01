@@ -6,6 +6,7 @@ use crate::profiles::ProfileId;
 
 pub const UPSTREAM_URL: &str = "https://github.com/lobomfz/VIctory-xmem.git";
 pub const UPSTREAM_BRANCH: &str = "main";
+pub const PREFS_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -72,7 +73,26 @@ impl Prefs {
         Ok(crate::fsx::read_json(&paths.prefs_file())?.unwrap_or_default())
     }
 
+    pub fn load_or_default(paths: &Paths) -> Self {
+        match Self::load(paths) {
+            Ok(prefs) => prefs,
+            Err(error) => {
+                eprintln!(
+                    "Could not load {}: {error:#}; using default preferences",
+                    paths.prefs_file().display()
+                );
+                Self::default()
+            }
+        }
+    }
+
     pub fn save(&self, paths: &Paths) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.version <= PREFS_VERSION,
+            "refusing to overwrite preferences version {} (this launcher supports version {})",
+            self.version,
+            PREFS_VERSION
+        );
         crate::fsx::write_json(&paths.prefs_file(), self)
     }
 }
@@ -87,5 +107,32 @@ mod tests {
         assert_eq!(p.channel, Channel::Nightly);
         assert_eq!(p.upstream, Upstream::default());
         assert!(p.check_on_start);
+    }
+
+    #[test]
+    fn prefs_round_trip_refuses_newer_and_preserves_damaged_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::new(
+            tmp.path().join("data"),
+            tmp.path().join("cache"),
+            crate::paths::InstallMode::Development,
+        );
+        let prefs = Prefs {
+            channel: Channel::Nightly,
+            ..Prefs::default()
+        };
+        prefs.save(&paths).unwrap();
+        assert_eq!(Prefs::load(&paths).unwrap(), prefs);
+        let newer = Prefs {
+            version: PREFS_VERSION + 1,
+            ..prefs.clone()
+        };
+        let error = newer.save(&paths).unwrap_err().to_string();
+        assert!(error.contains("refusing to overwrite"));
+        std::fs::write(paths.prefs_file(), "{").unwrap();
+        let error = Prefs::load(&paths).unwrap_err().to_string();
+        assert!(error.contains(&paths.prefs_file().display().to_string()));
+        assert_eq!(Prefs::load_or_default(&paths), Prefs::default());
+        assert_eq!(std::fs::read_to_string(paths.prefs_file()).unwrap(), "{");
     }
 }

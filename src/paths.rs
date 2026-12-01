@@ -136,6 +136,17 @@ pub fn resolve(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Paths> {
             InstallMode::Development,
         ));
     }
+    if let Some(appimage) = absolute("APPIMAGE")
+        && let Some(dir) = appimage.parent()
+        && dir.join("XmemLauncher/.portable").is_file()
+    {
+        let root = dir.join("XmemLauncher");
+        return Ok(Paths::new(
+            root.join("data"),
+            root.join("cache"),
+            InstallMode::Portable,
+        ));
+    }
     let Some(home) = absolute("HOME") else {
         bail!("HOME is not set to an absolute path");
     };
@@ -146,6 +157,42 @@ pub fn resolve(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Paths> {
         cache.join("xmem-launcher"),
         InstallMode::Installed,
     ))
+}
+
+/// XDG data home for desktop integration. Invalid relative XDG values are ignored.
+pub fn xdg_data_home(env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    env("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            env("HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join(".local/share"))
+        })
+}
+
+pub fn installed_appimage(paths: &Paths) -> PathBuf {
+    paths.data.join("xmem-launcher.AppImage")
+}
+
+pub fn needs_install_choice(paths: &Paths, env: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    let Some(appimage) = env("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return false;
+    };
+    if paths.mode == InstallMode::Portable || paths.prefs_file().exists() {
+        return false;
+    }
+    let installed = installed_appimage(paths);
+    appimage != installed
+        && !(appimage
+            .canonicalize()
+            .ok()
+            .zip(installed.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b))
 }
 
 /// The roots for this process, from the real environment.
@@ -194,6 +241,58 @@ mod tests {
             (PathBuf::from("/t/data"), InstallMode::Development)
         );
         assert!(resolve(&env(&[])).is_err());
+    }
+
+    #[test]
+    fn portable_and_desktop_paths_and_install_choice() {
+        let tmp = tempfile::tempdir().unwrap();
+        let appimage = tmp.path().join("launcher.AppImage");
+        let appimage_text = appimage.to_str().unwrap().to_owned();
+        let root = tmp.path().join("XmemLauncher");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".portable"), b"").unwrap();
+        let env_app = |name: &str| match name {
+            "HOME" => Some(OsString::from("/home/u")),
+            "APPIMAGE" => Some(OsString::from(&appimage_text)),
+            _ => None,
+        };
+        let p = resolve(&env_app).unwrap();
+        assert_eq!(
+            (p.data.clone(), p.cache.clone(), p.mode),
+            (root.join("data"), root.join("cache"), InstallMode::Portable)
+        );
+        assert!(!needs_install_choice(&p, &env_app));
+        let _ = std::fs::remove_file(root.join(".portable"));
+        let xdg = tmp.path().join("xdg");
+        let xdg_text = xdg.to_str().unwrap().to_owned();
+        let env_app_xdg = |name: &str| match name {
+            "HOME" => Some(OsString::from("/home/u")),
+            "APPIMAGE" => Some(OsString::from(&appimage_text)),
+            "XDG_DATA_HOME" => Some(OsString::from(&xdg_text)),
+            _ => None,
+        };
+        let p = resolve(&env_app_xdg).unwrap();
+        assert_eq!(
+            installed_appimage(&p),
+            xdg.join("xmem-launcher/xmem-launcher.AppImage")
+        );
+        assert!(needs_install_choice(&p, &env_app));
+        std::fs::create_dir_all(p.launcher()).unwrap();
+        std::fs::write(p.prefs_file(), b"{}").unwrap();
+        assert!(!needs_install_choice(&p, &env_app));
+        let installed_copy = p.data.join("xmem-launcher.AppImage");
+        std::fs::create_dir_all(p.data.as_path()).unwrap();
+        std::fs::write(&installed_copy, b"AppImage").unwrap();
+        let env_installed = |name: &str| match name {
+            "APPIMAGE" => Some(installed_copy.as_os_str().to_owned()),
+            _ => None,
+        };
+        assert!(!needs_install_choice(&p, &env_installed));
+        assert!(!needs_install_choice(&p, &|_| None));
+        assert_eq!(
+            xdg_data_home(&env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "relative")])),
+            Some(PathBuf::from("/home/u/.local/share"))
+        );
     }
 
     #[test]
