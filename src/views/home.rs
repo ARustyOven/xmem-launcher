@@ -15,6 +15,32 @@ use crate::play::RunMode;
 use crate::profiles::ProtonChoice;
 use crate::source::{Commit, Source};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FeedHeaderModel {
+    heading: String,
+    note: String,
+    has_updates: bool,
+}
+
+fn feed_header_model(count: usize, repo: &str, branch: &str, pinned: bool) -> FeedHeaderModel {
+    FeedHeaderModel {
+        heading: if count == 0 {
+            "Up to date".into()
+        } else {
+            count.to_string()
+        },
+        note: if pinned {
+            crate::i18n::tf("{repo} · pinned", &[("repo", repo)])
+        } else {
+            crate::i18n::tf(
+                "{repo} · {branch} · checked just now",
+                &[("repo", repo), ("branch", branch)],
+            )
+        },
+        has_updates: count > 0,
+    }
+}
+
 pub(crate) fn update_release() -> &'static Mutex<Option<crate::update::Release>> {
     static RELEASE: OnceLock<Mutex<Option<crate::update::Release>>> = OnceLock::new();
     RELEASE.get_or_init(|| Mutex::new(None))
@@ -254,23 +280,18 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
                         });
                     }
                     ui.set_feed(slint::ModelRc::new(slint::VecModel::from(rows)));
-                    let count = state.behind.len();
-                    ui.set_feed_heading(shared(count.to_string()));
-                    ui.set_feed_note(shared(if pinned {
-                        crate::i18n::tf("{repo} · pinned", &[("repo", &repo)])
-                    } else {
-                        crate::i18n::tf(
-                            "{repo} · {branch} · checked just now",
-                            &[("repo", &repo), ("branch", &branch)],
-                        )
-                    }));
-                    ui.set_update_target(shared(
+                    let header = feed_header_model(state.behind.len(), &repo, &branch, pinned);
+                    ui.set_feed_heading(header.heading.into());
+                    ui.set_feed_note(shared(header.note));
+                    ui.set_update_target(shared(if header.has_updates {
                         state
                             .behind
                             .first()
                             .map(|commit| commit.short())
-                            .unwrap_or(""),
-                    ));
+                            .unwrap_or("")
+                    } else {
+                        ""
+                    }));
                 }
                 Err(_) => ui.set_feed_error(shared("Could not check for new commits")),
             }
@@ -626,7 +647,23 @@ mod path_tests {
 
 #[cfg(test)]
 mod repository_label_tests {
-    use super::repository_label;
+    use super::{feed_header_model, repository_label};
+
+    #[test]
+    fn feed_header_model_shows_up_to_date_without_update_action() {
+        crate::i18n::set_language("en");
+        let header = feed_header_model(0, "lobomfz/VIctory-xmem", "main", false);
+        assert_eq!(header.heading, "Up to date");
+        assert_eq!(
+            header.note,
+            "lobomfz/VIctory-xmem · main · checked just now"
+        );
+        assert!(!header.has_updates);
+
+        let header = feed_header_model(3, "lobomfz/VIctory-xmem", "main", false);
+        assert_eq!(header.heading, "3");
+        assert!(header.has_updates);
+    }
 
     #[test]
     fn repository_labels_hide_hosts_and_trim_git_suffixes() {

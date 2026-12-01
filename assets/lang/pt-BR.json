@@ -247,6 +247,7 @@
   "No backups yet.": "Ainda não há backups.",
   "No logs yet.": "Ainda não há registros.",
   "No new commits to show.": "Não há novos commits para mostrar.",
+  "Up to date": "Atualizado",
   "Not built yet": "Ainda não compilada",
   "Pin a commit…": "Fixar um commit…",
   "Portable mode is ready. Restart the launcher from this AppImage to continue.": "O modo portátil está pronto. Reinicie o inicializador a partir deste AppImage para continuar.",

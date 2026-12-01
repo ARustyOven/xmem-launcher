@@ -96,8 +96,8 @@ export component HomePage inherits Rectangle {
                 VerticalLayout { spacing: 0px;
                     VerticalLayout { padding-left: 22px; padding-right: 22px; padding-top: 20px; padding-bottom: 14px; spacing: 6px;
                         HorizontalLayout { spacing: 10px;
-                            Text { text: HomeView.feed-heading == "" ? Locale.t("Checking for updates…") : Locale.fill(Locale.t("{n} new commits"), "n", HomeView.feed-heading); color: Ink.text; font-size: 22px; font-weight: 700; vertical-alignment: center; }
-                            Pill { visible: HomeView.feed-heading != "0" && HomeView.feed-heading != ""; label: "Update available"; variant: PillVariant.warn; }
+                            Text { text: HomeView.feed-heading == "" ? Locale.t("Checking for updates…") : HomeView.feed-heading == "Up to date" ? Locale.t("Up to date") : Locale.fill(Locale.t("{n} new commits"), "n", HomeView.feed-heading); color: Ink.text; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                            Pill { visible: HomeView.feed-heading != "0" && HomeView.feed-heading != "" && HomeView.feed-heading != "Up to date"; label: "Update available"; variant: PillVariant.warn; }
                         }
                         Text { text: Locale.t(HomeView.feed-note); color: Ink.muted; font-size: 14px; overflow: elide; }
                         if HomeView.feed-error != "": HorizontalLayout { spacing: 8px; Text { text: Locale.t(HomeView.feed-error); color: Ink.warn-text; font-size: 14px; horizontal-stretch: 1; } Pressable { Body { text: Locale.t("Retry"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.retry(); } } }
@@ -112,7 +112,7 @@ export component HomePage inherits Rectangle {
                     }
                     Rectangle { height: 1px; background: Ink.line; }
                     HorizontalLayout { spacing: 10px; padding-left: 22px; padding-right: 22px; padding-top: 12px; padding-bottom: 12px;
-                        Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : HomeView.update-target != "" ? Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target) : Locale.t("Update"); kind: ActionKind.secondary; activate => { HomeView.build(); } }
+                        if HomeView.update-target != "" || HomeView.pin-note != "": Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target); kind: ActionKind.secondary; activate => { HomeView.build(); } }
                         Rectangle { horizontal-stretch: 1; }
                         Pressable { Body { text: Locale.t("Pin a commit…"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.pin(); } }
                     }

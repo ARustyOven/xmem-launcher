@@ -266,7 +266,7 @@ export component SettingsPage inherits Rectangle {
                         CardRow { vertical-stretch: 0; title: "Language"; help: "Language used throughout the launcher."; divider: true;
                             Select { width: 220px; model: [Locale.t("Automatic"), Locale.t("English"), Locale.t("Español"), Locale.t("Português (Brasil)")]; current-value: SettingsView.language == "en" ? Locale.t("English") : SettingsView.language == "es" ? Locale.t("Español") : SettingsView.language == "pt-BR" ? Locale.t("Português (Brasil)") : Locale.t("Automatic"); selected(value) => { SettingsView.language-change(value == Locale.t("English") ? "en" : value == Locale.t("Español") ? "es" : value == Locale.t("Português (Brasil)") ? "pt-BR" : ""); } }
                         }
-                        CardRow { vertical-stretch: 0; title: "Installed version"; help: "Current launcher version."; divider: true; Text { width: 220px; text: "xmem Launcher " + SettingsView.launcher-version; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
+                        CardRow { height: 76px; vertical-stretch: 0; title: "Installed version"; help: "Current launcher version."; divider: true; Text { width: 220px; text: "xmem Launcher " + SettingsView.launcher-version; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
                         CardRow { vertical-stretch: 0; title: "Launcher updates"; help: SettingsView.update-status == "" ? "Check for a newer version." : SettingsView.update-status; divider: true;
                             Action { width: 220px; label: "Check for updates"; kind: ActionKind.secondary; enabled: !SettingsView.launcher-update-busy; activate => { SettingsView.check-updates(); } }
                         }
@@ -304,43 +304,52 @@ export component SettingsPage inherits Rectangle {
                 VerticalLayout {
                     spacing: 16px; vertical-stretch: 0;
                     if SettingsView.section == "Advanced": Body { text: Locale.t("Variables passed to run.sh as they are. GAME, PROTON, WINEPREFIX and VICTORY_DATA_DIR are set by the launcher."); height: 36px; vertical-stretch: 0; }
-                    Card {
+                    if SettingsView.section == "Advanced": Card {
                         horizontal-stretch: 1; vertical-stretch: 0;
+                        height: 94px + SettingsView.rows.length * 76px + (SettingsView.advanced-error-index >= 0 ? 20px : 0px);
                         VerticalLayout {
-                            x: 0px; width: parent.width;
-                            padding-top: SettingsView.section == "Advanced" ? 8px : 0px;
-                            padding-bottom: SettingsView.section == "Advanced" ? 8px : 0px;
+                            x: 0px; width: parent.width; padding-top: 8px; padding-bottom: 8px;
                             for row[index] in SettingsView.rows: Rectangle {
                                 horizontal-stretch: 1;
-                                height: SettingsView.section == "Advanced" && SettingsView.advanced-error-index == index ? 96px : row.note != "" ? 92px : 76px;
+                                height: SettingsView.advanced-error-index == index ? 96px : 76px;
                                 vertical-stretch: 0; background: transparent;
-                                if SettingsView.section == "Advanced": VerticalLayout {
+                                VerticalLayout {
                                     width: parent.width;
                                     height: SettingsView.advanced-error-index == index ? 96px : 76px;
                                     HorizontalLayout {
                                         width: parent.width; padding-left: 22px; padding-right: 22px; spacing: 8px; height: 76px; alignment: center;
-                                        TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
-                                        TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
-                                        Rectangle { width: 180px; height: 44px; background: transparent; IconButton { x: 144px; y: 4px; label: "Remove"; activate => { SettingsView.advanced-remove(index); } } }
+                                        TextField { horizontal-stretch: 1; width: (parent.width - 96px) / 2; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
+                                        TextField { horizontal-stretch: 1; width: (parent.width - 96px) / 2; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
+                                        Rectangle { width: 36px; height: 44px; background: transparent; IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } } }
                                     }
                                     if SettingsView.advanced-error-index == index: HorizontalLayout { vertical-stretch: 0; spacing: 0px; Rectangle { width: 22px; } Text { horizontal-stretch: 1; height: 18px; text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; vertical-stretch: 0; } Rectangle { width: 22px; } }
-                                    if index < SettingsView.rows.length - 1: Rectangle { x: 22px; height: 1px; width: parent.width - 44px; background: Ink.line; }
-                                }
-                                if SettingsView.section != "Advanced": CardRow {
-                                    height: row.note != "" ? 92px : 76px; vertical-stretch: 0;
-                                    title: row.label; help: row.help; warn-note: row.note; divider: index < SettingsView.rows.length - 1;
-                                    SettingControl { setting-data: row; index: index; }
+                                    if index < SettingsView.rows.length - 1: Rectangle { x: 0px; height: 1px; width: parent.width; background: Ink.line; }
                                 }
                             }
-                            if SettingsView.section == "Advanced": Rectangle {
+                            Rectangle {
                                 width: parent.width; height: 76px; vertical-stretch: 0; background: transparent;
-                                Rectangle { x: 22px; y: 0px; width: parent.width - 44px; height: 1px; background: Ink.line; }
+                                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Ink.line; }
                                 HorizontalLayout {
                                     horizontal-stretch: 1;
                                     padding-left: 22px; padding-right: 22px; spacing: 8px;
                                     TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
                                     TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
-                            Action { width: 180px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                                    Action { width: 180px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                                }
+                            }
+                        }
+                    }
+                    if SettingsView.section != "Advanced": Card {
+                        horizontal-stretch: 1; vertical-stretch: 0;
+                        VerticalLayout {
+                            x: 0px; width: parent.width;
+                            for row[index] in SettingsView.rows: Rectangle {
+                                horizontal-stretch: 1;
+                                height: row.note != "" ? 92px : 76px; vertical-stretch: 0; background: transparent;
+                                CardRow {
+                                    height: row.note != "" ? 92px : 76px; vertical-stretch: 0;
+                                    title: row.label; help: row.help; warn-note: row.note; divider: index < SettingsView.rows.length - 1;
+                                    SettingControl { setting-data: row; index: index; }
                                 }
                             }
                         }
