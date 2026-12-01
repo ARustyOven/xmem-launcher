@@ -131,8 +131,14 @@ jobs:
         working-directory: launcher
         env:
           APPIMAGE_OUT: ${{ runner.temp }}/xmem-release
+          XMEM_RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
+          set -euo pipefail
           mkdir -p "$APPIMAGE_OUT"
+          # A nightly build knows its own count, so its updater offers only later nightlies.
+          if [[ "$XMEM_RELEASE_TAG" =~ ^nightly-([0-9]+)- ]]; then
+            export XMEM_LAUNCHER_NIGHTLY="${BASH_REMATCH[1]}"
+          fi
           packaging/appimage.sh --out "$APPIMAGE_OUT"
       - name: Sign checksums when the key is configured
         working-directory: launcher

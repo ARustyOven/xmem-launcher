@@ -2,12 +2,13 @@
 
 Stable releases use tags of the form `vX.Y.Z`. Push a stable tag after its commit is on the release branch; the
 workflow builds and publishes the AppImage automatically. Its asset is
-`xmem-launcher-X.Y.Z-x86_64.AppImage`, accompanied by `SHA256SUMS` and, when signing is configured,
+`xmem-launcher-vX.Y.Z-x86_64.AppImage` (the tag is in the name: the updater looks for it), accompanied by `SHA256SUMS` and, when signing is configured,
 `SHA256SUMS.sig`.
 
 Nightlies are created by the scheduled workflow from the default branch when `launcher/` has changed since the last
-nightly tag. Their tags have the form `nightly-<commit-count>-<8-hex-sha>`. The release assets use the same package
-version-based AppImage name and checksum/signature names.
+nightly tag. Their tags have the form `nightly-<commit-count>-<8-hex-sha>`. Their AppImage is
+`xmem-launcher-nightly-<count>-<sha8>-x86_64.AppImage`, and the build bakes the count in (`XMEM_LAUNCHER_NIGHTLY`) so
+a nightly offers only later nightlies.
 
 ## Release signing
 
@@ -23,14 +24,19 @@ Store the complete PEM contents of `release-private.pem` in the repository Actio
 `RELEASE_SIGNING_KEY`. The workflow signs the exact bytes of `SHA256SUMS` with ECDSA/SHA-256 and publishes the
 base64-encoded DER signature as `SHA256SUMS.sig`. If the secret is absent, the release is published unsigned.
 
-Add the public key to `launcher/assets/keys/release_keys.json` using task 3A's format, for example:
+Add the public key to `launcher/assets/keys/release_keys.json`. The file is a list of base64-encoded DER
+(SubjectPublicKeyInfo) P-256 public keys; the updater accepts a release signed by any of them:
 
-```json
-{"id": "release-2026", "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"}
+```sh
+openssl ec -in release-private.pem -pubout -outform DER | base64 -w0
 ```
 
-Match the exact schema and serialization format defined by task 3A before committing the key. The key ID should be
-unique. Keep the public key PEM corresponding to the Actions private key.
+```json
+{"keys": ["MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE..."]}
+```
+
+Until the file holds a key, launchers report new releases but refuse to install them. To rotate, add the new key,
+release, then remove the old one in a later release.
 
 Maintainers can verify a downloaded release with:
 

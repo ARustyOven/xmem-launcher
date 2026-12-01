@@ -102,7 +102,9 @@ elif command -v convert >/dev/null 2>&1; then
 else
     echo "No SVG renderer found; packaging without the optional 256 px PNG icon" >&2
 fi
-appimage="$OUT/xmem-launcher-$version-x86_64.AppImage"
+# The file name carries the release tag the updater looks for (update/mod.rs): vX.Y.Z or nightly-<count>-<sha8>.
+release_tag=${XMEM_RELEASE_TAG:-v$version}
+appimage="$OUT/xmem-launcher-$release_tag-x86_64.AppImage"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$appimagetool" --no-appstream --runtime-file "$runtime" "$appdir" "$appimage"
 chmod 755 "$appimage"
 (cd "$OUT" && sha256sum "$(basename "$appimage")" > SHA256SUMS)
