@@ -1,12 +1,80 @@
-// Logs: the list of logs, a viewer, Save all logs.
-// Owned by wave task 2E. Keep `LogsView` and `LogsPage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+// Logs: recent job and profile logs with a bounded tail viewer and a portable archive.
+import { Ink, Locale, Heading, Body, Action, ActionKind, Pressable } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct LogRow { key: string, title: string, when: string, size: string }
 
 export global LogsView {
-    in property <bool> ready;
+    in-out property <[LogRow]> rows;
+    in-out property <string> selected-key;
+    in-out property <string> output;
+    in-out property <string> status;
+    callback refresh();
+    callback select(string);
+    callback save-all();
 }
 
-export component LogsPage inherits PagePlaceholder {
-    title: Locale.t("Logs");
-    body: Locale.t("Build, shader and play logs will show here.");
+export component LogsPage inherits Rectangle {
+    background: Ink.page;
+    VerticalLayout {
+        padding: 34px;
+        spacing: 16px;
+        HorizontalLayout {
+            Heading { text: Locale.t("Logs"); vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: Locale.t("Refresh"); kind: ActionKind.secondary; activate => { LogsView.refresh(); } }
+            Action { label: Locale.t("Save all logs…"); kind: ActionKind.primary; activate => { LogsView.save-all(); } }
+        }
+        if LogsView.status != "": Body { text: Locale.t(LogsView.status); }
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: 330px;
+                background: Ink.raised;
+                border-radius: 8px;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+                        if LogsView.rows.length == 0: Body { text: Locale.t("No logs yet."); }
+                        for row[index] in LogsView.rows: Pressable {
+                            height: 72px;
+                            accessible-role: button;
+                            accessible-label: Locale.t(row.title) + ", " + row.size;
+                            activate => { LogsView.select(row.key); }
+                            Rectangle {
+                                background: row.key == LogsView.selected-key ? Ink.selected : (parent.hovered ? Ink.page : transparent);
+                                border-radius: 6px;
+                                border-width: row.key == LogsView.selected-key ? 1px : 0px;
+                                border-color: Ink.accent;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 3px;
+                                    Text { text: Locale.t(row.title); color: Ink.text; font-size: 14px; font-weight: 650; overflow: elide; }
+                                    Text { text: row.when + " · " + row.size; color: Ink.muted; font-size: 12px; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Ink.well;
+                border-radius: 8px;
+                clip: true;
+                ScrollView {
+                    Text {
+                        x: 16px; y: 14px;
+                        width: parent.width - 32px;
+                        text: LogsView.output == "" ? Locale.t("Select a log to view its latest output.") : LogsView.output;
+                        color: Ink.text;
+                        font-family: "monospace";
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
 }
