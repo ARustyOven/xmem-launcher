@@ -94,8 +94,12 @@ fn update(window: &AppWindow, ctx: &AppContext) {
                 .cloned()
                 .unwrap_or_else(|| s.default.clone())
         })
-        .unwrap_or_else(|| "2560x1440".into())
-        .replace('x', "×");
+        .unwrap_or_else(|| "2560x1440".into());
+    let resolution = if resolution == "native" {
+        crate::i18n::t("Game default")
+    } else {
+        resolution.replace('x', "×")
+    };
     let sha = build
         .as_ref()
         .map(|b| b.sha.chars().take(7).collect::<String>())

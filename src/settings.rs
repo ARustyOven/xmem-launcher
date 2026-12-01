@@ -58,6 +58,9 @@ pub struct Setting {
     pub min: Option<i64>,
     #[serde(default)]
     pub max: Option<i64>,
+    /// `choices` are suggestions: any valid value may be typed instead (the launcher offers Custom…).
+    #[serde(default)]
+    pub custom: bool,
     /// A `setup.sh` step this needs (e.g. `fsr4`); the builder runs it when the setting is not the default.
     #[serde(default)]
     pub needs: Option<String>,
@@ -169,6 +172,13 @@ pub fn validate(catalog: &Catalog, key: &str, value: &str, advanced: bool) -> Re
                 return Ok(());
             }
             let normalized = normalise(value);
+            // A listed size (VICTORY_OUTPUT: the title's own modes; anything else is ignored upstream).
+            if !setting.choices.is_empty() && !setting.custom {
+                if !setting.choices.contains(&normalized) {
+                    return Err(bad("Choose one of the listed options."));
+                }
+                return Ok(());
+            }
             let Some((width, height)) = normalized.split_once('x') else {
                 return Err(bad("Enter a size as WIDTHxHEIGHT."));
             };
@@ -394,7 +404,11 @@ mod tests {
         assert!(validate(&c, "CONSOLE", "series-y", false).is_err());
         assert!(validate(&c, "KEEP_FREE", "65536", false).is_ok());
         assert!(validate(&c, "KEEP_FREE", "65537", false).is_err());
-        assert!(validate(&c, "VICTORY_OUTPUT", "16384×1", false).is_ok());
+        // Only the title's own modes, or native: upstream ignores any other size.
+        assert!(validate(&c, "VICTORY_OUTPUT", "1920×1080", false).is_ok());
+        assert!(validate(&c, "VICTORY_OUTPUT", "native", false).is_ok());
+        assert!(validate(&c, "VICTORY_OUTPUT", "16384×1", false).is_err());
+        assert!(validate(&c, "VICTORY_OUTPUT", "3840x2", false).is_err());
         assert_eq!(normalise("1920×1080"), "1920x1080");
         assert!(validate(&c, "VICTORY_OUTPUT", "0x1080", false).is_err());
         assert!(validate(&c, "VICTORY_FULLSCREEN_RES", "", false).is_ok());
@@ -415,6 +429,7 @@ mod tests {
                 choice_labels: Vec::new(),
                 min: None,
                 max: None,
+                custom: false,
                 needs: None,
             }],
         };

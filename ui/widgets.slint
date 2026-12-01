@@ -274,6 +274,8 @@ export component TextField inherits Rectangle {
     // than on every keystroke.
     callback committed(string);
     property <bool> dirty;
+    // Focus with the text selected, so typing replaces it.
+    public function focus-all() { field.focus(); field.select-all(); }
     height: 44px; background: Ink.well; border-width: (root.focused || field.has-focus) ? 2px : 1px; border-color: root.error ? Ink.warn : (root.focused || field.has-focus) ? Ink.accent : Ink.line; border-radius: 6px;
     accessible-role: text-input; accessible-label: Locale.t(root.label);
     field := TextInput { accessible-role: AccessibleRole.none;

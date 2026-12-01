@@ -12,6 +12,9 @@ use crate::profiles::{Profile, ProtonChoice};
 use crate::settings::{self, Catalog, Group, Kind, SettingsValues};
 use crate::source::Source;
 
+/// The last option of a setting that also takes a typed value (`custom` in the catalog); the UI matches this text.
+const CUSTOM: &str = "Custom…";
+
 fn page_groups(section: &str) -> &'static [Group] {
     match section {
         "Game" => &[Group::Game],
@@ -41,15 +44,18 @@ fn model_rows(
                 .cloned()
                 .unwrap_or_else(|| s.default.clone());
             let changed = raw_value != s.default;
-            let value = if s.kind == Kind::Choice {
-                s.choices
-                    .iter()
-                    .position(|v| v == &raw_value)
-                    .and_then(|i| s.choice_labels.get(i))
-                    .cloned()
-                    .unwrap_or(raw_value)
+            let listed = s
+                .choices
+                .iter()
+                .position(|v| v == &raw_value)
+                .and_then(|i| s.choice_labels.get(i))
+                .cloned();
+            let custom = s.custom && listed.is_none();
+            let text = raw_value.clone();
+            let value = if custom {
+                CUSTOM.to_owned()
             } else {
-                raw_value
+                listed.unwrap_or(raw_value)
             };
             let note = if s.needs.is_some() && changed && !fsr4_ready {
                 "The FSR 4 files are downloaded on the next build."
@@ -65,6 +71,8 @@ fn model_rows(
                     Kind::Bool => "bool",
                     Kind::Choice => "choice",
                     Kind::Int => "int",
+                    Kind::Resolution if s.custom => "choice-custom",
+                    Kind::Resolution if !s.choices.is_empty() => "choice",
                     Kind::Resolution => "resolution",
                     Kind::Text => "text",
                 }
@@ -72,11 +80,15 @@ fn model_rows(
                 options: ModelRc::new(VecModel::from(
                     s.choice_labels
                         .iter()
-                        .map(|x| x.as_str().into())
+                        .map(String::as_str)
+                        .chain(s.custom.then_some(CUSTOM))
+                        .map(Into::into)
                         .collect::<Vec<slint::SharedString>>(),
                 )),
                 note: note.into(),
                 error: "".into(),
+                custom,
+                text: text.into(),
             }
         })
         .chain(if advanced {
@@ -92,6 +104,8 @@ fn model_rows(
                     options: ModelRc::new(VecModel::from(Vec::<slint::SharedString>::new())),
                     note: "".into(),
                     error: "".into(),
+                    custom: false,
+                    text: "".into(),
                 })
                 .collect::<Vec<_>>()
                 .into_iter()
@@ -114,7 +128,7 @@ fn apply_edit(
     value: &str,
 ) -> Result<()> {
     let setting = catalog.get(key).context("Unknown setting")?;
-    let value = if setting.kind == Kind::Choice {
+    let value = if !setting.choices.is_empty() {
         setting
             .choice_labels
             .iter()
@@ -900,6 +914,79 @@ mod tests {
         assert!(rows.iter().any(|row| row.key == "VICTORY_OUTPUT"));
         assert!(rows.iter().any(|row| row.key == "VICTORY_FULLSCREEN"));
         assert!(!rows.iter().any(|row| row.key == "CONSOLE"));
+    }
+
+    #[test]
+    fn render_size_is_a_dropdown_of_the_games_modes() {
+        use slint::Model;
+        let catalog = Catalog::builtin().unwrap();
+        let mut values = SettingsValues::default();
+        let row = |values: &SettingsValues| {
+            model_rows(&catalog, values, "Display and graphics", false)
+                .into_iter()
+                .find(|row| row.key == "VICTORY_OUTPUT")
+                .unwrap()
+        };
+        let shown = row(&values);
+        assert_eq!(shown.kind, "choice");
+        assert_eq!(shown.value, "2560 × 1440 (1440p)");
+        assert_eq!(shown.options.row_count(), 6);
+        apply_edit(&catalog, &mut values, "VICTORY_OUTPUT", "Game default").unwrap();
+        assert_eq!(values.curated["VICTORY_OUTPUT"], "native");
+        assert_eq!(row(&values).value, "Game default");
+        apply_edit(&catalog, &mut values, "VICTORY_OUTPUT", "3840 × 2160 (4K)").unwrap();
+        assert_eq!(values.curated["VICTORY_OUTPUT"], "3840x2160");
+        assert!(apply_edit(&catalog, &mut values, "VICTORY_OUTPUT", "1234x567").is_err());
+    }
+
+    #[test]
+    fn full_screen_size_offers_sizes_and_a_typed_custom_one() {
+        use slint::Model;
+        let catalog = Catalog::builtin().unwrap();
+        let mut values = SettingsValues::default();
+        let row = |values: &SettingsValues| {
+            model_rows(&catalog, values, "Display and graphics", false)
+                .into_iter()
+                .find(|row| row.key == "VICTORY_FULLSCREEN_RES")
+                .unwrap()
+        };
+        let shown = row(&values);
+        assert_eq!(shown.kind, "choice-custom");
+        assert_eq!(
+            (shown.value.as_str(), shown.custom),
+            ("Screen's size", false)
+        );
+        assert_eq!(
+            shown
+                .options
+                .row_data(shown.options.row_count() - 1)
+                .unwrap(),
+            "Custom…"
+        );
+        apply_edit(
+            &catalog,
+            &mut values,
+            "VICTORY_FULLSCREEN_RES",
+            "3440 × 1440",
+        )
+        .unwrap();
+        assert_eq!(values.curated["VICTORY_FULLSCREEN_RES"], "3440x1440");
+        apply_edit(&catalog, &mut values, "VICTORY_FULLSCREEN_RES", "2880×1620").unwrap();
+        let custom = row(&values);
+        assert_eq!(values.curated["VICTORY_FULLSCREEN_RES"], "2880x1620");
+        assert_eq!(
+            (custom.value.as_str(), custom.custom, custom.text.as_str()),
+            ("Custom…", true, "2880x1620")
+        );
+        assert!(apply_edit(&catalog, &mut values, "VICTORY_FULLSCREEN_RES", "wide").is_err());
+        apply_edit(
+            &catalog,
+            &mut values,
+            "VICTORY_FULLSCREEN_RES",
+            "Screen's size",
+        )
+        .unwrap();
+        assert!(!values.curated.contains_key("VICTORY_FULLSCREEN_RES"));
     }
 
     #[test]

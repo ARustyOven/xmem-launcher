@@ -6,6 +6,8 @@ import { StoragePanel } from "storage.slint";
 export struct SettingRow {
     key: string, label: string, help: string, value: string, kind: string,
     options: [string], note: string, error: string,
+    // choice-custom: the value is not one of the options, and `text` holds it.
+    custom: bool, text: string,
 }
 export struct ProtonRow { path: string, label: string, detail: string }
 export struct SteamRow { id: string, name: string, added: bool }
@@ -106,7 +108,11 @@ component SettingsScaffold inherits Rectangle {
 component SettingControl inherits Rectangle {
     in property <SettingRow> setting-data;
     in property <int> index;
-    width: 220px;
+    // Custom… picked, nothing typed yet. A saved custom value shows the field by itself (setting-data.custom).
+    property <bool> custom-chosen: false;
+    property <bool> custom-shown: setting-data.kind == "choice-custom" && (custom-chosen || setting-data.custom);
+    changed setting-data => { custom-chosen = false; }
+    width: custom-shown ? 378px : 220px;
     height: 44px;
     background: transparent;
     if setting-data.kind == "bool": Toggle {
@@ -118,6 +124,26 @@ component SettingControl inherits Rectangle {
     if setting-data.kind == "choice": Select {
         width: 220px; model: setting-data.options; current-value: setting-data.value;
         selected(value) => { SettingsView.edit-setting(setting-data.key, value); }
+    }
+    if setting-data.kind == "choice-custom": HorizontalLayout {
+        spacing: 8px; alignment: end;
+        if root.custom-shown: TextField {
+            width: 150px; text: setting-data.text; label: setting-data.label; placeholder: "2560x1440"; error: setting-data.error != "";
+            // Custom… just picked: ready to type over the current size.
+            init => { if root.custom-chosen { self.focus-all(); } }
+            committed(value) => { SettingsView.edit-setting(setting-data.key, value); }
+        }
+        Select {
+            width: 220px; model: setting-data.options; current-value: root.custom-shown ? "Custom…" : setting-data.value;
+            selected(value) => {
+                if value == "Custom…" {
+                    root.custom-chosen = true;
+                } else {
+                    root.custom-chosen = false;
+                    SettingsView.edit-setting(setting-data.key, value);
+                }
+            }
+        }
     }
     if setting-data.kind == "int": NumberField {
         width: 220px; text: setting-data.value; label: setting-data.label; placeholder: ""; error: setting-data.error != "";

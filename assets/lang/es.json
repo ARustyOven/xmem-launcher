@@ -19,7 +19,7 @@
   "Series S": "Series S",
   "Which console the title believes it runs on.": "Qué consola cree el juego que está usando.",
   "Render size": "Resolución de renderizado",
-  "The size the game renders at, as WIDTHxHEIGHT.": "La resolución a la que se renderiza el juego, como ANCHOxALTO.",
+  "The game's own display modes. Game default leaves the size to the game's saved settings (4K on a Series X). FSR 4 to 4K overrides this.": "Los modos de pantalla del propio juego. Predeterminado del juego deja el tamaño a los ajustes guardados del juego (4K en una Series X). FSR 4 a 4K lo reemplaza.",
   "Borderless full screen": "Pantalla completa sin bordes",
   "Show the game in a borderless window that covers the screen.": "Mostrar el juego en una ventana sin bordes que cubra la pantalla.",
   "Full screen size": "Resolución de pantalla completa",
@@ -485,5 +485,8 @@
   "Launcher updates, language and what happens when the game starts.": "Actualizaciones del lanzador, idioma y qué pasa al iniciar el juego.",
   "The game stopped with an error": "El juego se cerró con un error",
   "Shaders could not be prepared": "No se pudieron preparar los shaders",
-  "The game is still running. Close it first.": "El juego sigue abierto. Ciérralo primero."
+  "The game is still running. Close it first.": "El juego sigue abierto. Ciérralo primero.",
+  "Game default": "Predeterminado del juego",
+  "Screen's size": "Tamaño de la pantalla",
+  "Custom…": "Personalizado…"
 }
