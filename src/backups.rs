@@ -49,7 +49,7 @@ pub fn list(paths: &Paths, profile: &ProfileId) -> Result<Vec<Backup>> {
     todo!("1E")
 }
 
-/// Refused while the profile's game runs.
+/// The caller makes sure the profile's game is not running.
 pub fn restore(
     paths: &Paths,
     backup: &Backup,

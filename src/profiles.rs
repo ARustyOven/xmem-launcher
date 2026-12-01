@@ -109,17 +109,18 @@ impl ProfileStore<'_> {
         todo!("1E")
     }
 
-    /// Backs the profile up (backups::create, full) and checks the copy before removing the folder. Refused while
-    /// the profile is active and a job uses it.
+    /// Backs the profile up (backups::create, full) and checks the copy before removing the folder. The caller
+    /// makes sure the profile is not in use.
     pub fn delete(&self, id: &ProfileId) -> Result<()> {
         let _ = id;
         todo!("1E")
     }
 
-    /// Makes `id` the one the scripts use: `source/local` → its `state/`, and `source/run.conf` rendered from its
-    /// settings (settings::render_run_conf). Refused while a build or play runs.
-    pub fn activate(&self, id: &ProfileId, proton_dir: &std::path::Path) -> Result<()> {
-        let _ = (id, proton_dir);
+    /// Makes `id` the one the scripts use: `source/local` → its `state/` (new symlink, then rename over the old
+    /// one), and `source/run.conf` = `run_conf` (the caller renders it with settings::render_run_conf). Creates the
+    /// state folders. The caller makes sure no build or play is running.
+    pub fn activate(&self, id: &ProfileId, run_conf: &str) -> Result<()> {
+        let _ = (id, run_conf);
         todo!("1E")
     }
 }

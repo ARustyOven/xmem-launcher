@@ -126,8 +126,10 @@ pub struct BuildRequest {
     pub fsr4: bool,
 }
 
-/// The whole build: prerequisites → checkout → setup.sh steps → BuildRecord. The active profile must already be
-/// activated (profiles::ProfileStore::activate), so run.conf names the Proton and the prefix lands in the profile.
+/// The whole build: prerequisites (toolchain.missing) → `setup.sh <step>` for each of setup_steps, one call per step
+/// so each gets its Step event → BuildRecord. The caller has already checked out `request.sha`
+/// (source::Source::checkout) and activated the profile (profiles::ProfileStore::activate), so run.conf names the
+/// Proton and the prefix lands in the profile.
 pub fn build(
     paths: &Paths,
     request: &BuildRequest,
