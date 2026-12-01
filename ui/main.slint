@@ -10,7 +10,7 @@ component Tab inherits Pressable {
     in property <bool> selected;
     min-width: caption.preferred-width + 34px;
     height: 56px;
-    accessible-role: tab;
+    accessible-role: AccessibleRole.tab;
     accessible-label: label;
     Rectangle {
         background: root.selected || root.hovered ? Ink.raised : transparent;
@@ -50,8 +50,8 @@ export component AppWindow inherits Window {
                 spacing: 4px;
                 Text {
                     text: "xmem";
-                    color: Ink.text;
-                    font-size: 20px;
+                    color: Ink.spectrum;
+                    font-size: 22px;
                     font-weight: 800;
                     vertical-alignment: center;
                 }

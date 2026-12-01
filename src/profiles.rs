@@ -68,7 +68,7 @@ impl Profile {
         Self {
             id,
             name: name.into(),
-            colour: "#5fb36b".into(),
+            colour: "#ff3d9a".into(),
             game_dir: None,
             proton: ProtonChoice::LatestGe,
             settings: SettingsValues::default(),

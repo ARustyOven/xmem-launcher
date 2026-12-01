@@ -4,19 +4,27 @@
 export global Ink {
     in-out property <bool> focus-visible;
     public pure function page-inset(page-width: length) -> length { return page-width < 1050px ? 24px : 44px; }
-    out property <color> page: #10161c;
-    out property <color> raised: #18222b;
-    out property <color> selected: #213040;
-    out property <color> well: #0a0f13;
-    out property <color> text: #e8eef3;
-    out property <color> muted: #9fb0bf;
-    out property <color> line: #2a3a48;
-    out property <color> accent: #5fb36b;
-    out property <color> accent-hover: #6cc479;
-    out property <color> on-accent: #08130a;
-    out property <color> warn: #e0a640;
-    out property <color> danger: #d0584a;
-    out property <color> focus: #e0a640;
+    // Palette from the approved mockups (https://claude.ai/artifact/AjAEgSfxosD7rnNxfdnGcy): deep indigo ground,
+    // pink for actions and selection, orange for "needs attention", violet for "OK". The full blue → pink → orange
+    // spectrum is only for Play, overall progress and the wordmark.
+    out property <color> page: #120f24;
+    out property <color> raised: #1c1838;
+    out property <color> selected: #2a2452;
+    out property <color> well: #0b0918;
+    out property <color> text: #f1eefb;
+    out property <color> muted: #b0a8d0;
+    out property <color> disabled: #8a82ad;
+    out property <color> line: #352f5e;
+    out property <color> accent: #ff3d9a;
+    out property <color> accent-hover: #ff5cab;
+    out property <color> on-accent: #14081f;
+    out property <color> link: #ff8fc4;
+    out property <color> ok: #9d94ff;
+    out property <color> warn: #ff8a3d;
+    out property <color> warn-text: #ffb27f;
+    out property <color> blue: #7b5cff;
+    out property <color> focus: #ff8a3d;
+    out property <brush> spectrum: @linear-gradient(100deg, #7b5cff 0%, #ff3d9a 55%, #ff8a3d 100%);
 }
 
 // English source text is the key. `t` returns it unchanged for English and asks Rust (i18n.rs) otherwise.
@@ -53,7 +61,8 @@ export component Pressable inherits FocusScope {
     @children
 }
 
-export enum ActionKind { primary, secondary, danger }
+// play: the one big gradient button. danger: outlined in warn orange (Stop, Delete).
+export enum ActionKind { play, primary, secondary, danger }
 
 export component Action inherits Pressable {
     in property <string> label;
@@ -65,14 +74,17 @@ export component Action inherits Pressable {
     Rectangle {
         border-radius: 6px;
         background: !root.enabled ? Ink.raised
+            : root.kind == ActionKind.play ? Ink.spectrum
             : root.kind == ActionKind.primary ? (root.hovered ? Ink.accent-hover : Ink.accent)
-            : root.kind == ActionKind.danger ? (root.hovered ? Ink.danger.brighter(10%) : Ink.danger)
+            : root.kind == ActionKind.danger ? (root.hovered ? Ink.raised : transparent)
             : (root.hovered ? Ink.selected : Ink.raised);
         border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
-        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : Ink.line;
+        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : root.kind == ActionKind.danger ? Ink.warn : Ink.line;
         caption := Text {
             text: root.label;
-            color: !root.enabled ? Ink.muted : root.kind == ActionKind.primary ? Ink.on-accent : Ink.text;
+            color: !root.enabled ? Ink.disabled
+                : (root.kind == ActionKind.primary || root.kind == ActionKind.play) ? Ink.on-accent
+                : root.kind == ActionKind.danger ? Ink.warn-text : Ink.text;
             font-size: 15px;
             font-weight: 600;
             horizontal-alignment: center;
