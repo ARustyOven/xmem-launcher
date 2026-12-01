@@ -49,6 +49,12 @@ enum Command {
     Rollback,
     Version,
     Help,
+    /// Render one page off screen to a PNG (review shots; nothing appears on the display).
+    Screenshot {
+        page: String,
+        out: String,
+        size: (u32, u32),
+    },
 }
 
 fn parse(args: &[String]) -> Result<Command, String> {
@@ -62,6 +68,23 @@ fn parse(args: &[String]) -> Result<Command, String> {
             "--profile" => profile = Some(it.next().ok_or("--profile needs a profile id")?.clone()),
             "--rollback" => command = Command::Rollback,
             "--version" => command = Command::Version,
+            "--screenshot" => {
+                let page = it.next().ok_or("--screenshot needs a page")?.clone();
+                let out = it
+                    .next()
+                    .ok_or("--screenshot needs an output file")?
+                    .clone();
+                let mut size = (1280, 800);
+                if let Some(spec) = it.clone().next().filter(|s| !s.starts_with("--")) {
+                    let (w, h) = spec.split_once('x').ok_or("size is WIDTHxHEIGHT")?;
+                    size = (
+                        w.parse().map_err(|_| "bad width")?,
+                        h.parse().map_err(|_| "bad height")?,
+                    );
+                    it.next();
+                }
+                command = Command::Screenshot { page, out, size };
+            }
             "--help" | "-h" => command = Command::Help,
             // Read by app.rs before the window is made (Slint's software renderer).
             "--software-renderer" => {}
@@ -92,6 +115,9 @@ fn main() -> ExitCode {
         Command::SelfCheck => app::self_check(),
         Command::Play { profile } => play::play_headless(profile.as_deref()),
         Command::Rollback => update::rollback(),
+        Command::Screenshot { page, out, size } => {
+            app::screenshot(&page, std::path::Path::new(&out), size)
+        }
         Command::Version => {
             println!("xmem-launcher {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -135,5 +161,14 @@ mod tests {
         assert!(parse(&args(&["--profile", "default"])).is_err());
         assert!(parse(&args(&["--profile"])).is_err());
         assert!(parse(&args(&["--nope"])).is_err());
+        assert_eq!(
+            parse(&args(&["--screenshot", "home", "/t/a.png", "800x600"])),
+            Ok(Command::Screenshot {
+                page: "home".into(),
+                out: "/t/a.png".into(),
+                size: (800, 600)
+            })
+        );
+        assert!(parse(&args(&["--screenshot", "home"])).is_err());
     }
 }
