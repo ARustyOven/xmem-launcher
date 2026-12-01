@@ -1,12 +1,177 @@
-// Settings: the profile's curated settings by group, Advanced, Proton and source, Updates, Storage (StoragePanel from storage.slint), Steam and desktop.
-// Owned by wave task 2C. Keep `SettingsView` and `SettingsPage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+// Settings screens. English source strings are translated at display time.
+import { Ink, Locale, Pressable, Heading, Body, Action } from "widgets.slint";
+import { CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
+import { StoragePanel } from "storage.slint";
+
+export struct SettingRow {
+    key: string,
+    label: string,
+    help: string,
+    value: string,
+    kind: string,
+    options: [string],
+    note: string,
+    error: string,
+}
+export struct ProtonRow { path: string, label: string, warning: string }
 
 export global SettingsView {
-    in property <bool> ready;
+    in-out property <string> profile-name;
+    in-out property <string> section: "Game";
+    in-out property <[SettingRow]> rows: [];
+    in-out property <string> message;
+    in-out property <string> advanced-key;
+    in-out property <string> advanced-value;
+    in-out property <string> repository;
+    in-out property <string> branch;
+    in-out property <string> proton-status;
+    in-out property <[ProtonRow]> protons: [];
+    in-out property <string> update-status;
+    in-out property <int> download-progress;
+    in-out property <bool> pin-enabled;
+    in-out property <string> pin;
+    in-out property <[string]> history: [];
+    in-out property <bool> nightly;
+    in-out property <string> language: "";
+    callback select-section(string);
+    callback edit-setting(string, string);
+    callback reset-page();
+    callback advanced-add(string, string);
+    callback advanced-edit(int, string, string);
+    callback advanced-remove(int);
+    callback proton-select(string);
+    callback proton-browse();
+    callback proton-check();
+    callback proton-install();
+    callback source-save(string, string);
+    callback pin-change(bool, string);
+    callback channel-change(bool);
+    callback language-change(string);
 }
 
-export component SettingsPage inherits PagePlaceholder {
-    title: Locale.t("Settings");
-    body: Locale.t("Game, graphics, controller, Proton, source and launcher settings will show here.");
+component NavItem inherits Pressable {
+    in property <string> label;
+    in property <bool> selected;
+    height: 40px;
+    Rectangle {
+        border-radius: 6px;
+        background: root.selected ? Ink.selected : (root.hovered ? Ink.raised : transparent);
+        Text { text: root.label; color: root.selected ? Ink.text : Ink.muted; font-size: 14px; vertical-alignment: center; x: 12px; }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    background: Ink.page;
+    HorizontalLayout {
+        Rectangle {
+            width: 240px;
+            background: Ink.well;
+            border-color: Ink.line;
+            Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Ink.line; }
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 22px;
+                padding-bottom: 22px;
+                spacing: 2px;
+                Text { text: SettingsView.profile-name; color: Ink.muted; font-size: 12px; }
+                for item[index] in ["Game", "Display and graphics", "Performance", "Audio and controller", "Advanced"]: NavItem {
+                    label: Locale.t(item); selected: SettingsView.section == item;
+                    activate => { SettingsView.select-section(item); }
+                }
+                Rectangle { height: 12px; }
+                Text { text: Locale.t("Launcher"); color: Ink.muted; font-size: 12px; }
+                for item[index] in ["Proton and source", "Updates", "Storage", "Steam and desktop"]: NavItem {
+                    label: Locale.t(item); selected: SettingsView.section == item;
+                    activate => { SettingsView.select-section(item); }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            if SettingsView.section == "Storage": StoragePanel { width: parent.width; }
+            if SettingsView.section == "Steam and desktop": VerticalLayout {
+                padding: 36px; spacing: 18px; alignment: start;
+                Heading { text: Locale.t("Steam and desktop"); }
+                Body { text: Locale.t("Add to Steam arrives in a later version."); }
+            }
+            if SettingsView.section == "Updates": VerticalLayout {
+                padding: 36px; spacing: 16px; alignment: start;
+                Heading { text: Locale.t("Updates"); }
+                Body { text: Locale.t("Launcher channel"); }
+                HorizontalLayout {
+                    Text { text: Locale.t("Stable"); color: Ink.text; vertical-alignment: center; }
+                    CheckBox { checked: SettingsView.nightly; text: Locale.t("Nightly"); toggled => { SettingsView.channel-change(self.checked); } }
+                }
+                Action { label: Locale.t("Check for updates"); enabled: false; }
+                Body { text: Locale.t("Launcher updates arrive in a later version."); }
+                Body { text: Locale.t("Language"); }
+                ComboBox { model: [Locale.t("Automatic"), Locale.t("English"), Locale.t("Español"), Locale.t("Português (Brasil)")]; current-index: SettingsView.language == "en" ? 1 : SettingsView.language == "es" ? 2 : SettingsView.language == "pt-BR" ? 3 : 0; selected(index) => { SettingsView.language-change(index == 1 ? "en" : index == 2 ? "es" : index == 3 ? "pt-BR" : ""); } }
+            }
+            if SettingsView.section == "Proton and source": VerticalLayout {
+                padding: 28px; spacing: 12px; alignment: start;
+                Heading { text: Locale.t("Proton and source"); }
+                Body { text: Locale.t(SettingsView.proton-status); }
+                Action { label: Locale.t("Latest GE-Proton (recommended)"); activate => { SettingsView.proton-select("latest"); } }
+                for proton[index] in SettingsView.protons: Rectangle {
+                    height: proton.warning == "" ? 72px : 96px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 8px;
+                    TouchArea { clicked => { SettingsView.proton-select(proton.path); } }
+                    VerticalLayout { padding: 12px; alignment: start;
+                        Text { text: Locale.t(proton.label); color: Ink.text; font-size: 15px; font-weight: 600; }
+                        if proton.warning != "": Text { text: Locale.t(proton.warning); color: Ink.warn-text; font-size: 13px; }
+                    }
+                }
+                Action { label: Locale.t("Another folder…"); activate => { SettingsView.proton-browse(); } }
+                Action { label: Locale.t("Check for a newer GE-Proton"); activate => { SettingsView.proton-check(); } }
+                if SettingsView.update-status != "": Body { text: Locale.t(SettingsView.update-status); }
+                Action { label: Locale.t("Download"); activate => { SettingsView.proton-install(); } }
+                Rectangle { width: parent.width; height: 8px; background: Ink.well; border-radius: 4px;
+                    Rectangle { width: parent.width * min(1.0, max(0.0, SettingsView.download-progress / 100.0)); height: parent.height; background: Ink.accent; border-radius: 4px; }
+                }
+                Rectangle { height: 1px; background: Ink.line; }
+                Heading { text: Locale.t("Source"); }
+                Body { text: Locale.t("One build, shared by every profile."); }
+                Text { text: Locale.t("Repository"); color: Ink.text; }
+                TextInput { text: SettingsView.repository; edited => { SettingsView.repository = self.text; } }
+                Text { text: Locale.t("Branch"); color: Ink.text; }
+                TextInput { text: SettingsView.branch; edited => { SettingsView.branch = self.text; } }
+                Action { label: Locale.t("Save source"); activate => { SettingsView.source-save(SettingsView.repository, SettingsView.branch); } }
+                CheckBox { text: Locale.t("Pin a commit"); checked: SettingsView.pin-enabled; toggled => { SettingsView.pin-change(self.checked, SettingsView.pin); } }
+                ComboBox { enabled: SettingsView.pin-enabled && SettingsView.history.length > 0; model: SettingsView.history; current-value: SettingsView.pin; selected(value) => { SettingsView.pin-change(true, value); } }
+            }
+            if SettingsView.section != "Storage" && SettingsView.section != "Steam and desktop" && SettingsView.section != "Updates" && SettingsView.section != "Proton and source": VerticalLayout {
+                padding: 32px; spacing: 16px; alignment: start;
+                Heading { text: Locale.t(SettingsView.section); }
+                Body { text: Locale.fill("Saved to {profile}. Takes effect the next time you press Play.", "profile", SettingsView.profile-name); }
+                for row[index] in SettingsView.rows: Rectangle {
+                    height: 92px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 8px;
+                    HorizontalLayout {
+                        padding: 12px; spacing: 16px;
+                        VerticalLayout {
+                            Text { text: Locale.t(row.label); color: Ink.text; font-size: 15px; font-weight: 600; }
+                            Text { text: Locale.t(row.help); color: Ink.muted; font-size: 13px; wrap: word-wrap; }
+                            if row.note != "": Text { text: Locale.t(row.note); color: Ink.warn-text; font-size: 13px; }
+                            if row.error != "": Text { text: Locale.t(row.error); color: Ink.warn-text; font-size: 13px; }
+                        }
+                        if row.kind == "bool": CheckBox { checked: row.value == "1" || row.value == "on"; toggled => { SettingsView.edit-setting(row.key, self.checked ? "1" : "0"); } }
+                if row.kind == "choice": ComboBox { model: row.options; current-value: row.value; selected(value) => { SettingsView.edit-setting(row.key, value); } }
+                        if row.kind == "int" || row.kind == "resolution": TextInput { text: row.value; edited => { SettingsView.edit-setting(row.key, self.text); } }
+                        if row.kind == "advanced": HorizontalLayout {
+                            TextInput { text: row.key; edited => { SettingsView.advanced-edit(index, self.text, row.value); } }
+                            TextInput { text: row.value; edited => { SettingsView.advanced-edit(index, row.key, self.text); } }
+                            Action { label: Locale.t("Remove"); activate => { SettingsView.advanced-remove(index); } }
+                        }
+                    }
+                }
+                if SettingsView.section == "Advanced": HorizontalLayout {
+                    TextInput { text: SettingsView.advanced-key; edited => { SettingsView.advanced-key = self.text; } }
+                    TextInput { text: SettingsView.advanced-value; edited => { SettingsView.advanced-value = self.text; } }
+                    Action { label: Locale.t("Add setting"); activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                }
+                Action { label: Locale.t("Reset this page to upstream defaults"); activate => { SettingsView.reset-page(); } }
+                if SettingsView.message != "": Body { text: Locale.t(SettingsView.message); }
+            }
+        }
+    }
 }
