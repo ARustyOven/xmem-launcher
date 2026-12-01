@@ -771,22 +771,44 @@ fn selected_usable(paths: &crate::paths::Paths, choice: &ProtonChoice) -> bool {
     }
 }
 
+fn summary_path(path: &std::path::Path) -> String {
+    let displayed = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|home| {
+            path.strip_prefix(&home)
+                .ok()
+                .map(|relative| format!("~/{}", relative.display()))
+        })
+        .unwrap_or_else(|| path.display().to_string());
+    let chars = displayed.chars().collect::<Vec<_>>();
+    if chars.len() <= 48 {
+        displayed
+    } else {
+        chars[..23]
+            .iter()
+            .copied()
+            .chain(std::iter::once('~'))
+            .chain(chars[chars.len() - 24..].iter().copied())
+            .collect()
+    }
+}
+
 fn update_summary(view: &SetupView, ctx: &AppContext, selection: &Selection) {
     let game = selection
         .profile
         .as_ref()
         .and_then(|p| p.game_dir.as_ref())
-        .map(|p| p.display().to_string())
+        .map(|p| summary_path(p))
         .or_else(|| {
             let text = view.get_game_dir().to_string();
-            (!text.is_empty()).then_some(text)
+            (!text.is_empty()).then(|| summary_path(std::path::Path::new(&text)))
         })
         .unwrap_or_else(|| crate::i18n::t("Not selected"));
     let proton = match &selection.selected {
         ProtonChoice::LatestGe => proton::newest_managed(&ctx.paths)
             .map(|p| p.name)
             .unwrap_or_else(|| crate::i18n::t("Latest GE-Proton (download required)")),
-        ProtonChoice::Path { path } => path.display().to_string(),
+        ProtonChoice::Path { path } => summary_path(path),
     };
     let prefs = ctx.prefs.borrow();
     let pin = prefs.pin.as_deref().map_or_else(String::new, |pin| {

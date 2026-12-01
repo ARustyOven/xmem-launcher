@@ -19,7 +19,7 @@ component StepRow inherits Rectangle {
     height: data.state == 1 ? 72px : 44px;
     background: data.state == 1 ? Ink.selected : transparent;
     VerticalLayout { x: 0px; width: parent.width; padding-left: 18px; padding-right: 18px; padding-top: 10px; padding-bottom: 10px; spacing: 7px;
-        HorizontalLayout { spacing: 12px; alignment: center;
+        HorizontalLayout { spacing: 12px;
             Icon { name: data.state == 2 ? "check" : data.state == 3 ? "cross" : data.state == 1 ? "active-dot" : "pending-ring"; colour: data.state == 2 ? Ink.ok : data.state == 0 ? Ink.disabled : Ink.warn; }
             Text { text: Locale.t(data.label); color: data.state == 0 ? Ink.muted : Ink.text; horizontal-stretch: 1; font-size: 14px; font-weight: data.state == 1 ? 600 : 400; }
             if data.total > 0: Mono { text: Locale.fill(Locale.fill(Locale.t("{done} / {total}"), "done", "" + data.done), "total", "" + data.total); color: Ink.muted; horizontal-alignment: right; }
@@ -33,8 +33,8 @@ export component LaunchPage inherits Rectangle {
     VerticalLayout {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         padding-left: 44px; padding-right: 44px; padding-top: 32px; padding-bottom: 28px; spacing: 22px;
-        HorizontalLayout { width: parent.width; spacing: 24px;
-            VerticalLayout { width: parent.width - 276px; spacing: 6px;
+        HorizontalLayout { spacing: 24px;
+            VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 6px;
                 Heading { text: LaunchView.title == "" ? Locale.t("Progress") : Locale.t(LaunchView.title); font-size: 34px; }
                 Body { text: LaunchView.subline == "" ? Locale.t("Progress will appear here when a job starts.") : Locale.t(LaunchView.subline); }
                 if LaunchView.error != "": Body { text: Locale.t(LaunchView.error); color: Ink.warn-text; }

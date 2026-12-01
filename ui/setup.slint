@@ -103,13 +103,11 @@ export component SetupPage inherits Rectangle {
 
         Rectangle {
             background: Ink.page;
-            ScrollView {
-              VerticalLayout {
-                width: parent.width;
-                padding-left: parent.width > 840px ? 64px : 44px;
-                padding-right: parent.width > 840px ? parent.width - 784px : 44px;
-                padding-top: 32px;
-                padding-bottom: 24px;
+            VerticalLayout {
+                x: parent.width > 840px ? 64px : 44px;
+                y: 32px;
+                width: parent.width > 840px ? 720px : parent.width - 88px;
+                height: parent.height - 56px;
                 spacing: 20px;
                 HorizontalLayout {
                     spacing: 0px;
@@ -221,7 +219,7 @@ export component SetupPage inherits Rectangle {
                 if SetupView.step == 2: VerticalLayout {
                     spacing: 8px;
                     Card {
-                        height: min(408px, SetupView.proton-options.length * 82px);
+                        height: max(120px, min(408px, root.height - 370px));
                         ScrollView {
                             VerticalLayout {
                                 width: parent.width;
@@ -317,13 +315,12 @@ export component SetupPage inherits Rectangle {
                     spacing: 16px;
                     Card { VerticalLayout {
                         padding: 8px; spacing: 0px;
-                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Game folder"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Mono { text: SetupView.game-summary; font-size: 13px; } }
+                        HorizontalLayout { height: 52px; padding-left: 14px; padding-right: 14px; spacing: 14px; Text { width: 126px; text: Locale.t("Game folder"); color: Ink.muted; font-size: 14px; vertical-alignment: center; } Text { horizontal-stretch: 1; min-width: 0px; text: SetupView.game-summary; color: Ink.text; font-size: 13px; font-family: "DejaVu Sans Mono"; horizontal-alignment: right; vertical-alignment: center; overflow: elide; } }
                         Rectangle { height: 1px; background: Ink.line; }
-                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Proton"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Text { text: SetupView.proton-summary; color: Ink.text; font-size: 14px; } }
+                        HorizontalLayout { height: 52px; padding-left: 14px; padding-right: 14px; spacing: 14px; Text { width: 126px; text: Locale.t("Proton"); color: Ink.muted; font-size: 14px; vertical-alignment: center; } Text { horizontal-stretch: 1; min-width: 0px; text: SetupView.proton-summary; color: Ink.text; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; } }
                         Rectangle { height: 1px; background: Ink.line; }
-                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Upstream source"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Text { text: SetupView.source-summary; color: Ink.text; font-size: 14px; } }
+                        HorizontalLayout { height: 52px; padding-left: 14px; padding-right: 14px; spacing: 14px; Text { width: 126px; text: Locale.t("Upstream source"); color: Ink.muted; font-size: 14px; vertical-alignment: center; } Text { horizontal-stretch: 1; min-width: 0px; text: SetupView.source-summary; color: Ink.text; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; } }
                     } }
-                    Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; target-height: 64px; enabled: !SetupView.busy; activate => { SetupView.build(); } }
                 }
 
                 if SetupView.notice != "": Text { text: SetupView.notice; color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
@@ -332,6 +329,7 @@ export component SetupPage inherits Rectangle {
                     spacing: 12px;
                     Rectangle { horizontal-stretch: 1; }
                     Action { label: Locale.t("Back"); kind: ActionKind.secondary; visible: SetupView.step > 0 && !SetupView.portable-restart; activate => { SetupView.back(); } }
+                    if SetupView.step == 4: Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; target-height: 64px; enabled: !SetupView.busy; activate => { SetupView.build(); } }
                     Action {
                         label: Locale.t("Continue");
                         kind: ActionKind.primary;
@@ -342,7 +340,6 @@ export component SetupPage inherits Rectangle {
                         activate => { SetupView.continue(); }
                     }
                 }
-            }
             }
         }
     }
