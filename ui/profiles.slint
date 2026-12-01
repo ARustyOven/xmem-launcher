@@ -1,45 +1,298 @@
-// Profiles: list, create, rename, colour, duplicate, delete, backups (back up, restore, export, import), and the header's profile switcher (ProfileChip).
-// Owned by wave task 2D. Keep `ProfilesView` and `ProfilesPage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder, Pressable } from "widgets.slint";
+// Profiles and saves: profile management, backups, and the header switcher.
+import { Ink, Locale, Pressable, Action, ActionKind, Heading, Body } from "widgets.slint";
 import { Shell, Page } from "shell.slint";
 
+export struct ProfileRow {
+    id: string,
+    name: string,
+    colour: color,
+    initial: string,
+    playing: bool,
+}
+
+export struct BackupRow {
+    path: string,
+    when: string,
+    what: string,
+    size: string,
+}
+
 export global ProfilesView {
-    in property <bool> ready;
+    in property <[ProfileRow]> profile-rows;
+    in property <[BackupRow]> backup-rows;
+    in property <int> selected-index: 0;
+    in property <string> selected-id;
+    in property <string> active-id;
+    in property <string> selected-name;
+    in property <string> selected-colour;
+    in property <string> game-files;
+    in property <string> proton-name;
+    in property <string> state-size;
+    in property <string> status;
+    in property <bool> busy;
+    in property <bool> creating;
+    in property <bool> renaming;
+    in property <string> initial-name;
+    in property <string> progress-text;
+    in property <int> progress-value;
+    in property <bool> confirm-visible;
+    in property <string> confirm-title;
+    in property <string> confirm-body;
+    in property <bool> confirm-restore;
+    in property <[ProfileRow]> switcher-rows;
+    callback select-profile(int);
+    callback create-profile(string);
+    callback rename-profile(string);
+    callback choose-colour(string);
+    callback switch-profile(string);
+    callback backup-now(bool);
+    callback import-backup();
+    callback export-backup(int);
+    callback request-restore(int);
+    callback confirm-action();
+    callback cancel-confirm();
+    callback duplicate-profile(bool);
+    callback delete-profile();
+    callback manage-profiles();
 }
 
-export component ProfilesPage inherits PagePlaceholder {
-    title: Locale.t("Profiles");
-    body: Locale.t("Profiles, their Proton prefixes and save backups will show here.");
+component ColourSwatch inherits Pressable {
+    in property <string> value;
+    in property <string> label;
+    in property <bool> selected;
+    width: 34px;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: Locale.t(label);
+    Rectangle {
+        x: 2px; y: 2px; width: 30px; height: 30px;
+        border-radius: 16px;
+        background: root.value == "#ff3d9a" ? #ff3d9a
+            : root.value == "#7b5cff" ? #7b5cff
+            : root.value == "#ff8a3d" ? #ff8a3d
+            : root.value == "#b8a9ff" ? #b8a9ff
+            : root.value == "#5ec8ff" ? #5ec8ff : #ffd166;
+        border-width: root.selected || (Ink.focus-visible && root.has-focus) ? 3px : 0px;
+        border-color: root.selected ? Ink.text : Ink.focus;
+    }
 }
 
-// The header's profile chip. 2D turns it into the switcher (a popup listing profiles, Manage…).
+export component ProfilesPage inherits Rectangle {
+    background: Ink.page;
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 300px;
+            background: Ink.well;
+            border-color: Ink.line;
+            border-width: 0px;
+            VerticalLayout {
+                padding-top: 24px; padding-bottom: 24px; padding-left: 16px; padding-right: 16px;
+                spacing: 6px;
+                Text { text: Locale.t("Profiles"); color: Ink.muted; font-size: 12px; font-weight: 700; }
+                for row[index] in ProfilesView.profile-rows: row-button := Pressable {
+                    height: 64px;
+                    activate => { ProfilesView.select-profile(index); }
+                    Rectangle {
+                        border-radius: 8px;
+                        background: ProfilesView.selected-index == index ? Ink.selected : row-button.hovered ? Ink.raised : transparent;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 12px;
+                            Rectangle {
+                                width: 36px; height: 36px; border-radius: 18px;
+                                background: row.colour;
+                                Text { text: row.initial; color: Ink.on-accent; font-size: 17px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: row.name; color: Ink.text; font-size: 15px; font-weight: 600; }
+                                Text { text: row.playing ? Locale.t("Playing now") : ""; color: Ink.muted; font-size: 13px; }
+                            }
+                        }
+                    }
+                }
+                if ProfilesView.creating: HorizontalLayout {
+                    new-name := TextInput { text: Locale.t("New profile"); accepted => { ProfilesView.create-profile(new-name.text); } }
+                    Action { label: Locale.t("Create"); kind: ActionKind.primary; activate => { ProfilesView.create-profile(new-name.text); } }
+                }
+                if !ProfilesView.creating: Pressable {
+                    height: 44px;
+                    activate => { ProfilesView.create-profile(""); }
+                    Rectangle { border-radius: 8px; background: transparent; border-width: 1px; border-color: Ink.line;
+                        Text { text: Locale.t("+ New profile"); color: Ink.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-top: 24px; padding-bottom: 24px; padding-left: 36px; padding-right: 36px;
+            spacing: 14px;
+            if ProfilesView.renaming: HorizontalLayout {
+                rename-name := TextInput { text: ProfilesView.selected-name; accepted => { ProfilesView.rename-profile(rename-name.text); } }
+                Action { label: Locale.t("Save"); kind: ActionKind.primary; activate => { ProfilesView.rename-profile(rename-name.text); } }
+            }
+            if !ProfilesView.renaming: HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Heading { text: ProfilesView.selected-name; font-size: 34px; }
+                    Body { text: Locale.t("Its own Proton prefix, saves and settings. The build is shared with every profile."); }
+                }
+            }
+            if !ProfilesView.renaming: HorizontalLayout {
+                Rectangle { horizontal-stretch: 1; }
+                for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
+                    value: colour;
+                    label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
+                    selected: ProfilesView.selected-colour == colour;
+                    activate => { ProfilesView.choose-colour(colour); }
+                }
+                Action { label: Locale.t("Rename"); activate => { ProfilesView.renaming = true; } }
+            }
+
+            HorizontalLayout {
+                spacing: 14px;
+                for card in [0, 1, 2]: Rectangle {
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    height: 82px;
+                    border-radius: 10px;
+                    background: Ink.raised;
+                    border-width: 1px; border-color: Ink.line;
+                    VerticalLayout {
+                        padding-top: 12px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; spacing: 4px;
+                        Text { text: card == 0 ? Locale.t("Game files") : card == 1 ? Locale.t("Proton") : Locale.t("Prefix and saves"); color: Ink.muted; font-size: 13px; }
+                        Text { text: card == 0 ? ProfilesView.game-files : card == 1 ? ProfilesView.proton-name : ProfilesView.state-size; color: Ink.text; font-size: 15px; overflow: elide; min-width: 0px; }
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 10px; background: Ink.raised; border-width: 1px; border-color: Ink.line;
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding-top: 12px; padding-bottom: 12px; padding-left: 16px; padding-right: 16px; spacing: 10px;
+                        Text { text: Locale.t("Backups"); color: Ink.text; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Action { label: Locale.t("Import…"); enabled: !ProfilesView.busy; activate => { ProfilesView.import-backup(); } }
+                        Action { label: Locale.t("Back up now"); kind: ActionKind.primary; enabled: !ProfilesView.busy; activate => { ProfilesView.backup-now(false); } }
+                    }
+                    Rectangle { height: 1px; background: Ink.line; }
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px;
+                        Text { text: Locale.t("When"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; }
+                        Text { text: Locale.t("What"); color: Ink.muted; font-size: 13px; horizontal-stretch: 2; }
+                        Text { text: Locale.t("Size"); color: Ink.muted; font-size: 13px; horizontal-stretch: 1; }
+                        Text { text: Locale.t("Actions"); color: Ink.muted; font-size: 13px; width: 180px; horizontal-alignment: right; }
+                    }
+                    for backup[index] in ProfilesView.backup-rows: HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; padding-top: 8px; padding-bottom: 8px;
+                        Rectangle { height: 1px; background: Ink.line; }
+                        Text { text: backup.when; color: Ink.text; font-size: 14px; horizontal-stretch: 2; vertical-alignment: center; }
+                        Text { text: backup.what; color: Ink.text; font-size: 14px; horizontal-stretch: 2; vertical-alignment: center; }
+                        Text { text: backup.size; color: Ink.muted; font-size: 14px; horizontal-stretch: 1; vertical-alignment: center; }
+                        HorizontalLayout {
+                            width: 180px; spacing: 4px;
+                            Action { label: Locale.t("Restore"); enabled: !ProfilesView.busy; activate => { ProfilesView.request-restore(index); } }
+                            Action { label: Locale.t("Export"); activate => { ProfilesView.export-backup(index); } }
+                        }
+                    }
+                    if ProfilesView.backup-rows.length == 0: Body { text: Locale.t("No backups yet."); horizontal-alignment: center; vertical-alignment: center; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+            if ProfilesView.progress-text != "": HorizontalLayout {
+                Text { text: ProfilesView.progress-text; color: Ink.muted; font-size: 13px; }
+                Rectangle {
+                    width: 180px; height: 8px; border-radius: 4px; background: Ink.well;
+                    Rectangle { width: 180px * max(0, min(100, ProfilesView.progress-value)) / 100; height: parent.height; border-radius: 4px; background: Ink.accent; }
+                }
+            }
+            if ProfilesView.status != "": Text { text: ProfilesView.status; color: Ink.warn-text; font-size: 13px; }
+            HorizontalLayout {
+                spacing: 12px;
+                Action { label: Locale.t("Switch to"); kind: ActionKind.primary; enabled: ProfilesView.selected-id != ProfilesView.active-id && !ProfilesView.busy; activate => { ProfilesView.switch-profile(ProfilesView.selected-id); } }
+                Action { label: Locale.t("Duplicate"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(false); } }
+                Action { label: Locale.t("Duplicate with prefix and saves"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(true); } }
+                Action { label: Locale.t("Add to Steam"); enabled: false; }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Action { label: Locale.t("Back up saves only"); enabled: !ProfilesView.busy; activate => { ProfilesView.backup-now(true); } }
+                Text { text: Locale.t("Add to Steam arrives in a later version."); color: Ink.muted; font-size: 12px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Action { label: Locale.t("Delete profile…"); kind: ActionKind.danger; enabled: ProfilesView.profile-rows.length > 1 && !ProfilesView.busy; activate => { ProfilesView.delete-profile(); } }
+            }
+        }
+    }
+    if ProfilesView.confirm-visible: Rectangle {
+        background: #00000080;
+        Rectangle {
+            x: (parent.width - 440px) / 2; y: (parent.height - 220px) / 2;
+            width: 440px; height: 220px; border-radius: 10px; background: Ink.raised; border-width: 1px; border-color: Ink.line;
+            VerticalLayout {
+                padding: 24px; spacing: 14px;
+                Heading { text: ProfilesView.confirm-title; font-size: 22px; }
+                Body { text: ProfilesView.confirm-body; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; }
+                    Action { label: Locale.t("Cancel"); activate => { ProfilesView.cancel-confirm(); } }
+                    Action { label: Locale.t("Confirm"); kind: ActionKind.danger; activate => { ProfilesView.confirm-action(); } }
+                }
+            }
+        }
+    }
+}
+
 export component ProfileChip inherits Pressable {
+    in-out property <bool> open-popup: false;
     min-width: name.preferred-width + 48px;
     height: 40px;
     accessible-role: button;
     accessible-label: Shell.profile-name;
-    activate => { Shell.navigate(Page.profiles); }
+    activate => { root.open-popup = !root.open-popup; }
     Rectangle {
         border-radius: 6px;
         border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
         border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : Ink.line;
         background: root.hovered ? Ink.raised : transparent;
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-            Rectangle {
-                width: 12px;
-                height: 12px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 6px;
-                background: Shell.profile-colour;
-            }
-            name := Text {
-                text: Shell.profile-name;
-                color: Ink.text;
-                font-size: 15px;
-                vertical-alignment: center;
+            padding-left: 12px; padding-right: 12px; spacing: 8px;
+            Rectangle { width: 12px; height: 12px; y: (parent.height - self.height) / 2; border-radius: 6px; background: Shell.profile-colour; }
+            name := Text { text: Shell.profile-name; color: Ink.text; font-size: 15px; vertical-alignment: center; }
+        }
+    }
+    popup := PopupWindow {
+        visible: root.open-popup;
+        width: 260px; height: min(360px, 80px + ProfilesView.switcher-rows.length * 56px);
+        Rectangle {
+            background: Ink.raised; border-width: 1px; border-color: Ink.line; border-radius: 8px;
+            VerticalLayout {
+                padding: 8px; spacing: 4px;
+                for row in ProfilesView.switcher-rows: Pressable {
+                    height: 48px;
+                    activate => { ProfilesView.switch-profile(row.id); root.open-popup = false; }
+                    Rectangle { background: root.hovered ? Ink.selected : transparent; border-radius: 6px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 10px;
+                            Rectangle { width: 26px; height: 26px; border-radius: 13px; background: row.colour;
+                                Text { text: row.initial; color: Ink.on-accent; horizontal-alignment: center; vertical-alignment: center; font-weight: 700; }
+                            }
+                            Text { text: row.name + (row.playing ? " · " + Locale.t("Playing now") : ""); color: Ink.text; vertical-alignment: center; }
+                        }
+                    }
+                }
+                Pressable {
+                    height: 40px;
+                    activate => { root.open-popup = false; ProfilesView.manage-profiles(); }
+                    Rectangle { background: root.hovered ? Ink.selected : transparent; border-radius: 6px;
+                        Text { text: Locale.t("Manage profiles…"); color: Ink.link; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
             }
         }
     }
