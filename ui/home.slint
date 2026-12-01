@@ -1,9 +1,11 @@
 // Home screen for Play, profile status and the upstream commit feed.
+import { ScrollView } from "std-widgets.slint";
 import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable, Card, Pill, PillVariant, Mono, Kicker } from "widgets.slint";
 import { Page } from "shell.slint";
 import { Shell } from "shell.slint";
 
-export struct FeedRow { sha: string, title: string, detail: string, installed: bool }
+// installed: the build in use (highlighted); older: commits before it (dimmed); neither: new on the branch.
+export struct FeedRow { sha: string, title: string, detail: string, installed: bool, older: bool }
 
 export global HomeView {
     in property <bool> ready;
@@ -44,26 +46,41 @@ component StatusRow inherits HorizontalLayout {
 }
 component FeedEntry inherits Rectangle {
     in property <FeedRow> data;
-    height: 70px; background: data.installed ? Ink.well : transparent;
+    height: 70px; background: data.installed ? Ink.selected : transparent;
+    if data.installed: Rectangle { x: 0px; width: 3px; height: parent.height; background: Ink.accent; }
     HorizontalLayout { padding-left: 22px; padding-right: 22px; padding-top: 11px; padding-bottom: 11px; spacing: 12px;
-        Mono { width: 74px; text: data.sha; color: data.installed ? Ink.muted : Ink.link; vertical-alignment: center; }
+        Mono { width: 74px; text: data.sha; color: data.installed ? Ink.text : data.older ? Ink.muted : Ink.link; vertical-alignment: center; }
         VerticalLayout { spacing: 4px; horizontal-stretch: 1;
-            Text { text: Locale.t(data.title); color: data.installed ? Ink.muted : Ink.text; font-size: 15px; overflow: elide; vertical-alignment: center; }
+            Text { text: Locale.t(data.title); color: data.older ? Ink.muted : Ink.text; font-size: 15px; font-weight: data.installed ? 600 : 400; overflow: elide; vertical-alignment: center; }
             Text { text: Locale.t(data.detail); color: Ink.muted; font-size: 13px; overflow: elide; vertical-alignment: center; }
         }
+        if data.installed: VerticalLayout { alignment: center; Pill { label: "Installed"; variant: PillVariant.accent; } }
     }
 }
 
 export component HomePage inherits Rectangle {
     background: Ink.page;
-    VerticalLayout {
-        x: 0px; y: 0px; width: parent.width; height: parent.height;
+    // Fills the window; a window shorter than the status list and the update banner scrolls instead of overlapping.
+    scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(home.min-height, self.visible-height);
+    home := VerticalLayout {
+        x: 0px; y: 0px; width: scroll.visible-width; height: max(self.min-height, scroll.visible-height);
         padding-left: 44px; padding-right: 44px;
         padding-top: 36px; padding-bottom: 24px; spacing: 18px;
+        // First, so a launcher update is seen at any window size.
+        if HomeView.launcher-update != "": Rectangle { vertical-stretch: 0; background: Ink.selected; border-radius: 8px; HorizontalLayout {
+            padding: 12px; spacing: 12px;
+            Body { text: HomeView.launcher-update; color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
+            if !HomeView.launcher-update-busy: Action { icon: "list"; label: Locale.t("View changelog"); kind: ActionKind.secondary; activate => { HomeView.show-changelog(); } }
+            if !HomeView.launcher-update-busy: Action { icon: "download"; label: Locale.t("Update launcher"); kind: ActionKind.secondary; activate => { HomeView.update-launcher(); } }
+            if HomeView.launcher-update-busy: Body { text: HomeView.launcher-update-progress > 0 ? Locale.fill(Locale.t("Updating launcher: {percent}%"), "percent", "" + HomeView.launcher-update-progress) : Locale.t("Updating launcher…"); color: Ink.text; vertical-alignment: center; }
+            if HomeView.launcher-update-status != "": Body { text: Locale.t(HomeView.launcher-update-status); color: Ink.warn-text; vertical-alignment: center; }
+        } }
         HorizontalLayout {
-            spacing: 28px; height: parent.height - (HomeView.launcher-update != "" ? 136px : 60px);
+            spacing: 28px; vertical-stretch: 1;
             VerticalLayout {
-                width: (parent.width - 28px) * 0.55; height: parent.height; spacing: 20px;
+                width: (parent.width - 28px) * 0.55; spacing: 20px;
                 VerticalLayout { spacing: 0px; alignment: start; vertical-stretch: 0; height: 115px;
                     Kicker { text: "VIctory-xmem"; }
                     Rectangle { height: 8px; }
@@ -89,6 +106,8 @@ export component HomePage inherits Rectangle {
                         StatusRow { title: "Shaders"; detail: "Prepared when you first press Play: several minutes and about 6 GiB"; link: ""; }
                     }
                 }
+                // Takes the rest of the height, so this column and the feed beside it fill the page.
+                Rectangle { vertical-stretch: 1; }
             }
             Card {
                 width: (parent.width - 28px) * 0.45; vertical-stretch: 1; min-height: 0px;
@@ -118,14 +137,7 @@ export component HomePage inherits Rectangle {
                 }
             }
         }
-        if HomeView.launcher-update != "": Rectangle { background: Ink.selected; border-radius: 8px; HorizontalLayout {
-            padding: 12px; spacing: 12px;
-            Body { text: HomeView.launcher-update; color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
-            if !HomeView.launcher-update-busy: Action { icon: "list"; label: Locale.t("View changelog"); kind: ActionKind.secondary; activate => { HomeView.show-changelog(); } }
-            if !HomeView.launcher-update-busy: Action { icon: "download"; label: Locale.t("Update launcher"); kind: ActionKind.secondary; activate => { HomeView.update-launcher(); } }
-            if HomeView.launcher-update-busy: Body { text: HomeView.launcher-update-progress > 0 ? Locale.fill(Locale.t("Updating launcher: {percent}%"), "percent", "" + HomeView.launcher-update-progress) : Locale.t("Updating launcher…"); color: Ink.text; vertical-alignment: center; }
-            if HomeView.launcher-update-status != "": Body { text: Locale.t(HomeView.launcher-update-status); color: Ink.warn-text; vertical-alignment: center; }
-        } }
+    }
     }
     if HomeView.launcher-changelog != "": Rectangle {
         x: 0px; y: 0px; width: parent.width; height: parent.height; background: #00000099;

@@ -1,5 +1,7 @@
 //! Launcher self updates. Release metadata follows the GitHub Releases API and the signing format used by
-//! Longshot Launcher (`src/update/releases.rs`).
+//! Longshot Launcher (`src/update/releases.rs`). Where the AppImage lives and moves: `files`.
+pub mod files;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -115,6 +117,10 @@ fn check_at(channel: Channel, cache_root: &Path, api_url: &str) -> Result<Option
         request = request.set("If-None-Match", &etag);
     }
     let bytes = match request.call() {
+        // ureq hands back every status below 400 as a response: Not Modified means the cached list is current.
+        Ok(response) if response.status() == 304 => {
+            cached.context("GitHub returned 304 without a cached release list")?
+        }
         Ok(response) => {
             let etag = response.header("ETag").map(str::to_owned);
             let mut body = Vec::new();
@@ -128,9 +134,6 @@ fn check_at(channel: Channel, cache_root: &Path, api_url: &str) -> Result<Option
                 crate::fsx::write_atomic(&etag_path, etag.as_bytes())?;
             }
             body
-        }
-        Err(ureq::Error::Status(304, _)) => {
-            cached.context("GitHub returned 304 without a cached release list")?
         }
         Err(e) => return Err(e).context("request launcher releases"),
     };
@@ -217,11 +220,9 @@ fn install_inner(
     job: JobId,
     cancel: &CancelToken,
 ) -> Result<()> {
-    let appimage = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
+    let appimage = files::running()
         .context("Launcher self-update requires running from an absolute APPIMAGE path.")?;
-    install_to(
+    let activated = install_to(
         release,
         &appimage,
         sink,
@@ -229,7 +230,16 @@ fn install_inner(
         cancel,
         RELEASE_KEYS,
         &agent(),
-    )
+    )?;
+    *next_image().lock().unwrap() = Some(activated);
+    Ok(())
+}
+
+/// The AppImage to restart into after an update or a rollback.
+fn next_image() -> &'static std::sync::Mutex<Option<PathBuf>> {
+    static NEXT: std::sync::OnceLock<std::sync::Mutex<Option<PathBuf>>> =
+        std::sync::OnceLock::new();
+    NEXT.get_or_init(Default::default)
 }
 
 fn install_to(
@@ -240,7 +250,7 @@ fn install_to(
     cancel: &CancelToken,
     keyring: &str,
     agent: &ureq::Agent,
-) -> Result<()> {
+) -> Result<PathBuf> {
     ensure!(current.is_absolute(), "AppImage path must be absolute.");
     ensure!(
         !parse_tag(&release.tag, release.channel).is_none(),
@@ -252,8 +262,15 @@ fn install_to(
         .file_name()
         .context("AppImage path has no filename")?
         .to_string_lossy();
-    let new = parent.join(format!("{name}.new"));
-    let partial = parent.join(format!("{name}.new.part"));
+    // Release-named: the new version is written beside this one (`files`); otherwise over it.
+    let target = files::update_target(current, &release.tag);
+    let target_name = target
+        .file_name()
+        .context("AppImage path has no filename")?
+        .to_string_lossy()
+        .into_owned();
+    let new = parent.join(format!("{target_name}.new"));
+    let partial = parent.join(format!("{target_name}.new.part"));
     let old = parent.join(format!("{name}.old"));
     let lock_path = parent.join(format!("{name}.update-lock"));
     let _lock = Lock::acquire(&lock_path)?;
@@ -263,9 +280,8 @@ fn install_to(
         let sums = get_bytes(agent, &release.sums_url, 1 << 20)?;
         let signature = get_bytes(agent, &release.signature_url, 4096)?;
         let digests = verify_sums(&sums, &signature, keyring)?;
-        let target_name = format!("xmem-launcher-{}-x86_64.AppImage", release.tag);
         let expected = digests
-            .get(&target_name)
+            .get(&files::release_file_name(&release.tag))
             .context("Signed SHA256SUMS is missing the AppImage.")?;
         download_resumable(
             agent,
@@ -281,6 +297,11 @@ fn install_to(
             .context("make downloaded AppImage executable")?;
         self_check(&new)?;
         check_cancel(cancel)?;
+        if target != current {
+            fs::rename(&new, &target).context("activate downloaded AppImage")?;
+            files::after_update(current, &target)?;
+            return Ok(target.clone());
+        }
         if old.exists() {
             fs::remove_file(&old).context("remove previous rollback image")?;
         }
@@ -289,7 +310,7 @@ fn install_to(
             let _ = fs::rename(&old, current);
             return Err(error).context("activate downloaded AppImage");
         }
-        Ok(())
+        Ok(current.to_path_buf())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&new);
@@ -470,54 +491,31 @@ fn self_check(candidate: &Path) -> Result<()> {
     }
 }
 
-/// Restart into the current AppImage with the original arguments.
+/// Restart into the AppImage the last update or rollback activated (else the running one), with the original
+/// arguments. The AppImage runtime sets its own variables, so the running one's are not passed on.
 pub fn restart() -> Result<()> {
-    let appimage = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .context("Launcher restart requires an absolute APPIMAGE path.")?;
+    let appimage = match next_image().lock().unwrap().take() {
+        Some(path) => path,
+        None => files::running().context("Launcher restart requires an absolute APPIMAGE path.")?,
+    };
     use std::os::unix::process::CommandExt;
     let mut command = Command::new(appimage);
-    command.args(std::env::args_os().skip(1));
+    command
+        .args(std::env::args_os().skip(1))
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE")
+        .env_remove("ARGV0")
+        .env_remove("OWD");
     let error = command.exec();
     Err(error).context("restart updated launcher")
 }
 
-/// `--rollback`: restore `.old`, keeping the current image as `.new`.
+/// `--rollback` and Settings' Roll back: return to the previous version (`files::rollback`); `restart` opens it.
 pub fn rollback() -> Result<()> {
-    let current = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .context("Launcher rollback requires an absolute APPIMAGE path.")?;
-    rollback_at(&current)
-}
-
-fn rollback_at(current: &Path) -> Result<()> {
-    ensure!(current.is_absolute(), "AppImage path must be absolute.");
-    let parent = current.parent().context("AppImage path has no parent")?;
-    let name = current
-        .file_name()
-        .context("AppImage path has no filename")?
-        .to_string_lossy();
-    let old = parent.join(format!("{name}.old"));
-    let new = parent.join(format!("{name}.new"));
-    ensure!(
-        old.is_file(),
-        "No previous AppImage is available for rollback."
-    );
-    let _lock = Lock::acquire(&parent.join(format!("{name}.update-lock")))?;
-    if current.exists() {
-        if new.exists() {
-            fs::remove_file(&new)?;
-        }
-        fs::rename(current, &new).context("keep current AppImage as .new")?;
-    }
-    if let Err(error) = fs::rename(&old, current) {
-        if new.exists() {
-            let _ = fs::rename(&new, current);
-        }
-        return Err(error).context("restore previous AppImage");
-    }
+    let current =
+        files::running().context("Launcher rollback requires an absolute APPIMAGE path.")?;
+    let restored = files::rollback(&current)?;
+    *next_image().lock().unwrap() = Some(restored);
     Ok(())
 }
 
@@ -676,9 +674,9 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("no release key"));
         assert_eq!(fs::read(&current).unwrap(), b"old");
-        assert!(rollback_at(&current).is_err());
+        assert!(files::rollback(&current).is_err());
         fs::write(dir.path().join("launcher.AppImage.old"), b"previous").unwrap();
-        rollback_at(&current).unwrap();
+        files::rollback(&current).unwrap();
         assert_eq!(fs::read(&current).unwrap(), b"previous");
         assert_eq!(
             fs::read(dir.path().join("launcher.AppImage.new")).unwrap(),
@@ -730,6 +728,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(nightly.tag, "nightly-12-abcdef12");
+    }
+
+    #[test]
+    fn not_modified_uses_the_cached_release_list() {
+        let cache = tempfile::tempdir().unwrap();
+        let listing = br#"[{"tag_name":"v99.0.0","name":"x","body":"notes","draft":false,"prerelease":false,"assets":[
+            {"name":"xmem-launcher-v99.0.0-x86_64.AppImage","browser_download_url":"http://x/a"},
+            {"name":"SHA256SUMS","browser_download_url":"http://x/s"},
+            {"name":"SHA256SUMS.sig","browser_download_url":"http://x/g"}]}]"#;
+        let (fresh, server) = serve_once(listing.to_vec(), "200 OK", None);
+        let release = check_at(Channel::Stable, cache.path(), &format!("{fresh}/releases"))
+            .unwrap()
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(release.tag, "v99.0.0");
+        fs::write(cache.path().join("launcher-releases.etag"), "\"tag\"").unwrap();
+        // GitHub's answer to If-None-Match when nothing changed: 304 and no body.
+        let (unchanged, server) = serve_once(Vec::new(), "304 Not Modified", None);
+        let again = check_at(
+            Channel::Stable,
+            cache.path(),
+            &format!("{unchanged}/releases"),
+        )
+        .unwrap()
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(again.tag, "v99.0.0");
     }
 
     fn serve_once(
@@ -837,6 +862,48 @@ mod tests {
                 assert!(!dir.path().join("launcher.AppImage.new").exists());
             }
         }
+    }
+
+    #[test]
+    fn a_release_named_appimage_updates_beside_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("xmem-launcher-v0.1.0-x86_64.AppImage");
+        fs::write(&current, b"0.1.0").unwrap();
+        let script = b"#!/bin/sh\nexit 0\n".to_vec();
+        let key = SigningKey::from_bytes((&[19u8; 32]).into()).unwrap();
+        let digest = format!("{:x}", Sha256::digest(&script));
+        let sums = format!("{digest}  xmem-launcher-v0.1.1-x86_64.AppImage\n").into_bytes();
+        let (pubkey, sig) = signed(&key, &sums);
+        let (release, servers) = update_server(script.clone(), sums, sig);
+        let ring = format!("{{\"keys\":[\"{pubkey}\"]}}");
+        let activated = install_to(
+            &release,
+            &current,
+            &EventSink::new(|_| {}),
+            JobId(9),
+            &CancelToken::new(),
+            &ring,
+            &agent(),
+        )
+        .unwrap();
+        for server in servers {
+            server.join().unwrap();
+        }
+        assert_eq!(
+            activated,
+            dir.path().join("xmem-launcher-v0.1.1-x86_64.AppImage")
+        );
+        assert_eq!(fs::read(&activated).unwrap(), script);
+        assert_eq!(fs::read(&current).unwrap(), b"0.1.0");
+        assert_eq!(
+            fs::read_link(dir.path().join(files::LATEST_LINK)).unwrap(),
+            Path::new("xmem-launcher-v0.1.1-x86_64.AppImage")
+        );
+        assert!(
+            !dir.path()
+                .join("xmem-launcher-v0.1.0-x86_64.AppImage.old")
+                .exists()
+        );
     }
 
     #[test]

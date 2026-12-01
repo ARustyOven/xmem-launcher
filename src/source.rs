@@ -133,26 +133,6 @@ fn parse_commits(text: &str) -> Result<Vec<Commit>> {
 }
 
 impl Source<'_> {
-    /// Read metadata for a commit already present in the local checkout.
-    pub fn commit(&self, sha: &str) -> Result<Option<Commit>> {
-        if !is_hex_sha(sha) {
-            return Ok(None);
-        }
-        let source = self.paths.source();
-        if !source.is_dir() {
-            return Ok(None);
-        }
-        let format = "%H%x1f%s%x1f%an%x1f%ct";
-        let spec = format!("{sha}^{{commit}}");
-        let Some(text) = git_available(
-            &source,
-            &["log", "-1", &format!("--format={format}"), &spec],
-        ) else {
-            return Ok(None);
-        };
-        Ok(parse_commits(&text)?.into_iter().next())
-    }
-
     /// Clone the configured branch into a sibling staging folder and rename it into place, or update `origin`.
     pub fn ensure_cloned(&self) -> Result<()> {
         let source = self.paths.source();
@@ -349,6 +329,33 @@ impl Source<'_> {
         parse_commits(&log)
     }
 
+    /// `sha` and the commits before it, newest first, at most `limit` (the Home feed's installed build and what came
+    /// before). Empty when the checkout does not have it.
+    pub fn history_from(&self, sha: &str, limit: usize) -> Result<Vec<Commit>> {
+        if !is_hex_sha(sha) {
+            return Ok(Vec::new());
+        }
+        let source = self.paths.source();
+        if !source.is_dir() {
+            return Ok(Vec::new());
+        }
+        let count = limit.to_string();
+        let spec = format!("{sha}^{{commit}}");
+        let Some(log) = git_available(
+            &source,
+            &[
+                "log",
+                "--format=%H%x1f%s%x1f%an%x1f%ct",
+                "-n",
+                &count,
+                &spec,
+            ],
+        ) else {
+            return Ok(Vec::new());
+        };
+        parse_commits(&log)
+    }
+
     /// What a build should check out. A pin must be a hexadecimal commit SHA, full or abbreviated.
     pub fn target(&self, pin: Option<&str>) -> Result<String> {
         let source = self.paths.source();
@@ -489,10 +496,14 @@ mod tests {
         );
         assert!(state.behind.iter().all(|c| c.author == "Author"));
         assert_eq!(source.history(1).unwrap()[0].title, "extra 2");
-        let installed = source.commit(&state.behind[0].sha).unwrap().unwrap();
-        assert_eq!(installed.title, "extra 2");
-        assert_eq!(installed.author, "Author");
-        assert!(source.commit("deadbee").unwrap().is_none());
+        let before = source.history_from(&state.behind[0].sha, 5).unwrap();
+        assert_eq!(
+            before.iter().map(|c| c.title.as_str()).collect::<Vec<_>>()[..2],
+            ["extra 2", "extra 1"]
+        );
+        assert!(before.len() <= 5);
+        assert!(source.history_from("deadbee", 5).unwrap().is_empty());
+        assert_eq!(before[0].author, "Author");
         let abbreviated = &state.behind[0].sha[..7];
         assert_eq!(
             source.target(Some(abbreviated)).unwrap(),

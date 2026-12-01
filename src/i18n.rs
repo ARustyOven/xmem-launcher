@@ -257,10 +257,12 @@ mod tests {
             let translations = table(language).unwrap();
             let mut missing = Vec::new();
             for entry in std::fs::read_dir(&ui).unwrap().flatten() {
+                // The component gallery is a developer screen, never shown to players.
                 if entry
                     .path()
                     .extension()
                     .is_some_and(|extension| extension == "slint")
+                    && entry.file_name() != "gallery.slint"
                 {
                     let source = std::fs::read_to_string(entry.path()).unwrap();
                     let mut rest = source.as_str();
@@ -272,6 +274,24 @@ mod tests {
                             missing.push(key.to_owned());
                         }
                         rest = &rest[end + 1..];
+                    }
+                    // Widgets translate these properties themselves (`Locale.t(root.title)`), so their plain string
+                    // literals, ternaries included, need translations too.
+                    for line in source.lines() {
+                        for property in WIDGET_TEXT {
+                            let mut from = line;
+                            while let Some(start) = from.find(property) {
+                                let value = &from[start + property.len()..];
+                                let value = &value[..value.find(';').unwrap_or(value.len())];
+                                missing.extend(
+                                    quoted(value)
+                                        .into_iter()
+                                        .filter(|key| !translations.contains_key(*key))
+                                        .map(str::to_owned),
+                                );
+                                from = &from[start + property.len()..];
+                            }
+                        }
                     }
                 }
             }
@@ -304,6 +324,28 @@ mod tests {
                 "{language} is missing translations: {missing:?}"
             );
         }
+    }
+
+    /// Properties whose text a widget passes through `Locale.t` (CardRow, Action, Toggle, the scaffolds…).
+    const WIDGET_TEXT: [&str; 6] = [
+        " title: ",
+        " help: ",
+        " label: ",
+        " subtitle: ",
+        " message: ",
+        " warn-note: ",
+    ];
+
+    /// The non-empty string literals in a Slint expression that hold words (not `"%"` or `"x"` glue).
+    fn quoted(expression: &str) -> Vec<&str> {
+        expression
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .filter(|text| text.chars().filter(|c| c.is_alphabetic()).count() > 1)
+            // `Locale.fill`'s placeholder names ("tag", "sha") are not shown.
+            .filter(|text| !text.chars().all(|c| c.is_ascii_lowercase()))
+            .collect()
     }
 
     fn walkdir(root: &std::path::Path) -> Vec<std::path::PathBuf> {

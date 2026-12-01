@@ -26,7 +26,9 @@ On first launch, choose:
 - **Install:** copies the AppImage to `~/.local/share/xmem-launcher/` and adds it to your applications menu.
   Data lives in `~/.local/share/xmem-launcher/` and caches in `~/.cache/xmem-launcher/`. Both follow
   `XDG_DATA_HOME` and `XDG_CACHE_HOME`.
-- **Run portable:** keeps everything in an `XmemLauncher/` folder beside the AppImage.
+- **Run portable:** keeps everything in an `XmemLauncher/` folder beside the AppImage. Updates are saved beside it
+  under their own version's name, and `xmem-launcher-latest.AppImage` always links to the one in use; Steam tiles
+  start that link. The version you updated from stays for Settings → Updates → Roll back.
 
 The first build needs the Arch-family build tools the setup step lists (Mesa and vkd3d-proton are built from
 source). Arch and its derivatives are the supported hosts for now.

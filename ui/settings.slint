@@ -317,10 +317,10 @@ export component SettingsPage inherits Rectangle {
                         }
                         if SettingsView.launcher-tag != "": CardRow {
                             title: "Update available"; help: Locale.fill(Locale.fill(Locale.t("xmem Launcher {tag} is available on the {channel} channel."), "tag", SettingsView.launcher-tag), "channel", SettingsView.nightly ? Locale.t("nightly") : Locale.t("stable")); divider: true;
-                            HorizontalLayout { width: 220px; spacing: 8px; Action { icon: "list"; label: "View changelog"; activate => { SettingsView.show-changelog(); } } Action { icon: "download"; label: SettingsView.launcher-update-busy ? "Updating…" : "Update"; enabled: !SettingsView.launcher-update-busy; kind: ActionKind.primary; activate => { SettingsView.update-launcher(); } } }
+                            HorizontalLayout { spacing: 8px; Action { icon: "list"; label: "View changelog"; activate => { SettingsView.show-changelog(); } } Action { icon: "download"; label: SettingsView.launcher-update-busy ? "Updating…" : "Update"; enabled: !SettingsView.launcher-update-busy; kind: ActionKind.primary; activate => { SettingsView.update-launcher(); } } }
                         }
                         if SettingsView.launcher-update-busy: CardRow { title: "Update progress"; help: "Installing the launcher update."; divider: true; Text { width: 220px; text: "" + SettingsView.launcher-update-progress + "%"; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
-                        if SettingsView.rollback-available: CardRow { title: "Previous version"; help: "Restore the previous AppImage."; divider: false; Action { icon: "undo"; width: 220px; label: "Roll back to the previous version"; activate => { SettingsView.rollback-launcher(); } } }
+                        if SettingsView.rollback-available: CardRow { title: "Previous version"; help: "Restore the previous AppImage."; divider: false; Action { icon: "undo"; min-width: 220px; label: "Roll back"; activate => { SettingsView.rollback-launcher(); } } }
                     }
                 }
                 if SettingsView.launcher-changelog != "": Card { horizontal-stretch: 1; vertical-stretch: 0; height: 210px; ScrollView { Text { text: SettingsView.launcher-changelog; color: Ink.text; font-size: 13px; wrap: word-wrap; } } Action { x: parent.width - 120px; y: parent.height - 52px; label: "Close changelog"; activate => { SettingsView.close-changelog(); } } }
@@ -345,7 +345,7 @@ export component SettingsPage inherits Rectangle {
             if SettingsView.section != "Storage" && SettingsView.section != "Steam and desktop" && SettingsView.section != "Updates" && SettingsView.section != "Proton and source": SettingsScaffold {
                 horizontal-stretch: 1; vertical-stretch: 1;
                 title: SettingsView.section;
-                subtitle: Locale.fill("Saved to {profile}. Takes effect the next time you press Play.", "profile", SettingsView.profile-name);
+                subtitle: Locale.fill(Locale.t("Saved to {profile}. Takes effect the next time you press Play."), "profile", SettingsView.profile-name);
                 VerticalLayout {
                     // Cards keep their content's height; the page's spare room stays below them.
                     spacing: 16px; vertical-stretch: 0; alignment: start;

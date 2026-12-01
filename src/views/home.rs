@@ -227,14 +227,14 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
             (
                 state,
                 builder::BuildRecord::load(&paths).ok().flatten().map(|b| {
-                    let commit = Source {
+                    // The installed build and the commits before it.
+                    let history = Source {
                         paths: &paths,
                         upstream: &upstream,
                     }
-                    .commit(&b.sha)
-                    .ok()
-                    .flatten();
-                    (b.sha, commit)
+                    .history_from(&b.sha, FEED_BEFORE + 1)
+                    .unwrap_or_default();
+                    (b.sha, history)
                 }),
             )
         });
@@ -246,38 +246,7 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
             match result {
                 Ok((state, installed)) => {
                     ui.set_feed_error(shared(""));
-                    let installed_short = installed
-                        .as_ref()
-                        .map(|(sha, _)| sha.chars().take(7).collect::<String>());
-                    let mut rows: Vec<FeedRow> = state
-                        .behind
-                        .iter()
-                        .map(|c| {
-                            feed_row(c, installed_short.as_deref() == Some(c.short()), &language)
-                        })
-                        .collect();
-                    if let Some((sha, metadata)) = installed
-                        && !rows
-                            .iter()
-                            .any(|r| r.sha.as_str() == sha.chars().take(7).collect::<String>())
-                    {
-                        rows.push(FeedRow {
-                            sha: shared(sha.chars().take(7).collect::<String>()),
-                            title: shared(
-                                metadata
-                                    .as_ref()
-                                    .map(|c| c.title.clone())
-                                    .unwrap_or_else(|| "Installed build".into()),
-                            ),
-                            detail: shared(
-                                metadata
-                                    .as_ref()
-                                    .map(|c| installed_detail(c, &language))
-                                    .unwrap_or_else(|| crate::i18n::lookup(&language, "Installed")),
-                            ),
-                            installed: true,
-                        });
-                    }
+                    let rows = feed_rows(&state.behind, installed.as_ref(), &language);
                     ui.set_feed(slint::ModelRc::new(slint::VecModel::from(rows)));
                     let header = feed_header_model(state.behind.len(), &repo, &branch, pinned);
                     ui.set_feed_heading(header.heading.into());
@@ -351,30 +320,60 @@ fn short_path_with_home(path: &std::path::Path, home: Option<&std::path::Path>) 
     text
 }
 
-fn feed_row(c: &Commit, installed: bool, language: &str) -> FeedRow {
-    let detail = if installed {
-        installed_detail(c, language)
-    } else {
-        crate::i18n::tf(
-            "{author} · {time}",
-            &[("author", &c.author), ("time", &relative_time(c.time))],
-        )
+/// Commits shown before the installed build in the Home feed.
+const FEED_BEFORE: usize = 4;
+
+/// The Home feed: new commits on the branch, newest first, then the installed build (highlighted) and the commits
+/// before it. `installed` is the build's SHA and its history from `Source::history_from` (empty when the checkout
+/// does not have it).
+fn feed_rows(
+    behind: &[Commit],
+    installed: Option<&(String, Vec<Commit>)>,
+    language: &str,
+) -> Vec<FeedRow> {
+    let installed_sha = installed.map(|(sha, _)| sha.as_str());
+    let mut rows: Vec<FeedRow> = behind
+        .iter()
+        .map(|c| feed_row(c, installed_sha == Some(c.sha.as_str()), false, language))
+        .collect();
+    let Some((sha, history)) = installed else {
+        return rows;
     };
+    if rows.iter().any(|row| row.installed) {
+        return rows;
+    }
+    if history.is_empty() {
+        rows.push(FeedRow {
+            sha: shared(sha.chars().take(7).collect::<String>()),
+            title: shared(crate::i18n::lookup(language, "Installed build")),
+            detail: shared(""),
+            installed: true,
+            older: false,
+        });
+        return rows;
+    }
+    for (index, commit) in history.iter().enumerate() {
+        if !behind.iter().any(|c| c.sha == commit.sha) {
+            rows.push(feed_row(commit, index == 0, index > 0, language));
+        }
+    }
+    rows
+}
+
+fn feed_row(c: &Commit, installed: bool, older: bool, language: &str) -> FeedRow {
+    let template = crate::i18n::lookup(language, "{author} · {time}");
+    let detail = crate::i18n::fill(
+        &crate::i18n::fill(&template, "author", &c.author),
+        "time",
+        &relative_time(c.time),
+    );
     FeedRow {
         sha: shared(c.short()),
         title: shared(&c.title),
         detail: shared(detail),
         installed,
+        older,
     }
-}
-
-fn installed_detail(commit: &Commit, language: &str) -> String {
-    let template = crate::i18n::lookup(language, "Installed · {author} · {time}");
-    crate::i18n::fill(
-        &crate::i18n::fill(&template, "author", &commit.author),
-        "time",
-        &relative_time(commit.time),
-    )
 }
 pub(crate) fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
     let Ok(profile) = ctx.active_profile() else {
@@ -650,6 +649,44 @@ mod path_tests {
 #[cfg(test)]
 mod repository_label_tests {
     use super::{feed_header_model, repository_label};
+
+    #[test]
+    fn feed_lists_new_commits_then_the_installed_build_and_four_before_it() {
+        use super::feed_rows;
+        use crate::source::Commit;
+        let commit = |n: u32| Commit {
+            sha: format!("{n:040x}"),
+            title: format!("commit {n}"),
+            author: "lobo".into(),
+            time: 0,
+        };
+        let behind = vec![commit(9), commit(8)];
+        let history: Vec<Commit> = (3..=7).rev().map(commit).collect();
+        let installed = (commit(7).sha, history);
+        let rows = feed_rows(&behind, Some(&installed), "en");
+        let kinds: Vec<(String, bool, bool)> = rows
+            .iter()
+            .map(|r| (r.title.to_string(), r.installed, r.older))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("commit 9".into(), false, false),
+                ("commit 8".into(), false, false),
+                ("commit 7".into(), true, false),
+                ("commit 6".into(), false, true),
+                ("commit 5".into(), false, true),
+                ("commit 4".into(), false, true),
+                ("commit 3".into(), false, true),
+            ]
+        );
+        // A build the checkout does not have still shows as installed.
+        let unknown = ("a".repeat(40), Vec::new());
+        let rows = feed_rows(&[], Some(&unknown), "en");
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].installed);
+        assert_eq!(rows[0].sha, "aaaaaaa");
+    }
 
     #[test]
     fn feed_header_model_shows_up_to_date_without_update_action() {

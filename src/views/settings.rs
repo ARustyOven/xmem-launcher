@@ -789,19 +789,18 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_saved_branch(view.get_branch());
     view.set_source_edited(false);
     view.set_launcher_version(env!("CARGO_PKG_VERSION").into());
-    let appimage = std::env::var_os("APPIMAGE")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute());
+    let appimage = crate::update::files::running();
     view.set_desktop_available(appimage.is_some());
     view.set_desktop_installed(
         crate::paths::xdg_data_home(&|name| std::env::var_os(name))
             .is_some_and(|data| data.join("applications/xmem-launcher.desktop").is_file()),
     );
-    view.set_rollback_available(appimage.as_ref().is_some_and(|p| {
-        let mut old = p.as_os_str().to_os_string();
-        old.push(".old");
-        std::path::PathBuf::from(old).is_file()
-    }));
+    view.set_rollback_available(
+        appimage
+            .as_deref()
+            .and_then(crate::update::files::rollback_image)
+            .is_some(),
+    );
     refresh_steam(window, ctx);
     let proton_label =
         crate::proton::latest_ge_detail(crate::proton::newest_ge_here(&ctx.paths).as_ref());

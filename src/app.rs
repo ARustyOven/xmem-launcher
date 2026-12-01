@@ -116,6 +116,9 @@ pub fn run(software_renderer: bool) -> Result<()> {
             || std::env::var("SLINT_BACKEND").is_ok_and(|v| v.contains("software"))
             || crate::renderer::retry_requested(),
     );
+    if paths.mode != paths::InstallMode::Choosing {
+        follow_appimage();
+    }
     let _ctx = build(&window, paths.clone(), prefs)?;
     crate::controller::start(window.as_weak());
     window
@@ -129,6 +132,27 @@ pub fn run(software_renderer: bool) -> Result<()> {
         let _ = std::fs::remove_dir_all(root);
     }
     result
+}
+
+/// A release-named AppImage gets its version's name and the latest link (`update::files::tidy`), and Steam tiles
+/// that start an older or missing AppImage beside it start the link instead. Failures only cost the tidy-up.
+fn follow_appimage() {
+    let Some(running) = crate::update::files::running() else {
+        return;
+    };
+    let running = match crate::update::files::tidy(&running) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("AppImage names left as they are: {error:#}");
+            running
+        }
+    };
+    let launch = crate::update::files::launch_path(&running);
+    std::thread::spawn(move || {
+        if let Err(error) = crate::steam::follow(&launch) {
+            eprintln!("Steam tiles not updated: {error:#}");
+        }
+    });
 }
 
 /// Everything the window needs before it shows: Locale, the context, the header, every view's `install`.
@@ -246,7 +270,10 @@ pub fn screenshot(
                     "build demos are for launch, home or settings"
                 )
             }
-            "update" => anyhow::ensure!(page == Page::Home, "the update demo is only for home"),
+            "update" => anyhow::ensure!(
+                matches!(page, Page::Home | Page::Settings),
+                "the update demo is for home or settings"
+            ),
             "controller" => {
                 anyhow::ensure!(page == Page::Home, "the controller demo is only for home")
             }
@@ -301,6 +328,9 @@ pub fn screenshot(
         window
             .global::<launcher_ui::HomeView>()
             .set_launcher_update("xmem Launcher v1.2.3 is available on the stable channel.".into());
+        let settings = window.global::<launcher_ui::SettingsView>();
+        settings.set_launcher_tag("v1.2.3".into());
+        settings.set_rollback_available(true);
     }
     window.show().context("show the off-screen window")?;
     // Let the views' background loads (lists, sizes, git state) land before drawing: run what they post to the
@@ -362,6 +392,14 @@ fn seed_home_update_demo(paths: &Paths) -> Result<String> {
     git(&["init", "-q"])?;
     git(&["config", "user.name", "Demo Author"])?;
     git(&["config", "user.email", "demo@example.invalid"])?;
+    for title in [
+        "Earlier demo change 4",
+        "Earlier demo change 3",
+        "Earlier demo change 2",
+        "Earlier demo change 1",
+    ] {
+        git(&["commit", "-q", "--allow-empty", "-m", title])?;
+    }
     std::fs::write(source.join("README.demo"), "Local screenshot demo state.\n")?;
     git(&["add", "README.demo"])?;
     git(&["commit", "-q", "-m", "Screenshot demo build"])?;

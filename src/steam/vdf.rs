@@ -106,6 +106,47 @@ impl File {
         Ok(())
     }
 
+    /// Points our tiles at `launch` when they start a release-named AppImage or a missing file in its folder (an
+    /// update or a rollback moved on). Their app id is kept, so Steam keeps their artwork. Says whether any changed.
+    pub fn follow(&mut self, launch: &Path) -> Result<bool> {
+        let folder = launch.parent().context("AppImage path has no folder")?;
+        let exe = quote(
+            launch
+                .to_str()
+                .context("AppImage path is not valid UTF-8")?,
+        );
+        let start = quote(
+            folder
+                .to_str()
+                .context("AppImage folder is not valid UTF-8")?,
+        );
+        let mut changed = false;
+        for (_, value) in &mut self.shortcuts_mut().0 {
+            let Value::Map(tile) = value else { continue };
+            let ours = tile
+                .get_str(b"LaunchOptions")
+                .is_some_and(|options| options.starts_with(b"--play --profile "));
+            let Some(current) = tile.get_str(b"Exe").map(unquote) else {
+                continue;
+            };
+            let current = PathBuf::from(current);
+            let moved_on = current.parent() == Some(folder)
+                && current != launch
+                && (!current.exists()
+                    || current
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .and_then(crate::update::files::release_tag_of)
+                        .is_some());
+            if ours && moved_on {
+                tile.set(b"Exe", Value::Str(exe.clone().into_bytes()));
+                tile.set(b"StartDir", Value::Str(start.clone().into_bytes()));
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+
     pub fn remove(&mut self, id: &ProfileId) -> bool {
         let shortcuts = self.shortcuts_mut();
         let before = shortcuts.0.len();
@@ -183,6 +224,16 @@ fn shortcut_name(profile: &Profile) -> String {
 
 fn quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The path in a quoted `Exe` value.
+fn unquote(value: &[u8]) -> String {
+    let text = String::from_utf8_lossy(value);
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .unwrap_or(&text);
+    inner.replace("\\\"", "\"").replace("\\\\", "\\")
 }
 
 fn temp_path(path: &Path) -> PathBuf {
@@ -290,6 +341,26 @@ fn dump(map: &Map) -> Vec<u8> {
 fn put_string(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend(bytes);
     out.push(0);
+}
+
+#[cfg(test)]
+impl File {
+    /// A field of the profile's tile, as stored (strings as bytes, ints as their little-endian bytes).
+    pub fn tile_field(&self, id: &ProfileId, key: &[u8]) -> Option<Vec<u8>> {
+        let (_, Value::Map(tile)) = self
+            .shortcuts()?
+            .0
+            .iter()
+            .find(|(_, value)| tile_is_profile(value, id))?
+        else {
+            return None;
+        };
+        match tile.get(key)? {
+            Value::Str(bytes) => Some(bytes.clone()),
+            Value::Int(n) => Some(n.to_le_bytes().to_vec()),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
