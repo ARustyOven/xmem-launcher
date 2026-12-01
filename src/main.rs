@@ -4,6 +4,7 @@
 mod app;
 mod backups;
 mod builder;
+mod cli;
 mod controller;
 mod desktop;
 mod events;
@@ -18,6 +19,7 @@ mod prefs;
 mod profiles;
 mod proton;
 mod renderer;
+mod report;
 mod settings;
 mod source;
 mod steam;
@@ -42,7 +44,13 @@ enum Command {
     Play {
         profile: Option<String>,
     },
-    /// Swap back the launcher kept as `<name>.old` by the last self-update.
+    /// `setup [steps…]` / `run shaders|play`: upstream's scripts through the launcher (cli.rs).
+    Wrapped {
+        what: cli::Wrapped,
+        profile: Option<String>,
+        json: bool,
+    },
+    /// Go back to the previous launcher version (update::files).
     Rollback,
     Version,
     Help,
@@ -57,7 +65,40 @@ enum Command {
     },
 }
 
+/// `setup [steps…] [--profile <id>] [--json]` or `run shaders|play [--profile <id>] [--json]`.
+fn parse_wrapped(name: &str, rest: &[String]) -> Result<Command, String> {
+    let mut profile = None;
+    let mut json = false;
+    let mut words = Vec::new();
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--json" => json = true,
+            "--profile" => profile = Some(it.next().ok_or("--profile needs a profile id")?.clone()),
+            flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
+            word => words.push(word.to_owned()),
+        }
+    }
+    let what = if name == "setup" {
+        cli::Wrapped::Setup(words)
+    } else {
+        match words.as_slice() {
+            [mode] if mode == "shaders" => cli::Wrapped::Run(play::RunMode::Shaders),
+            [mode] if mode == "play" => cli::Wrapped::Run(play::RunMode::Play),
+            _ => return Err("run takes shaders or play".into()),
+        }
+    };
+    Ok(Command::Wrapped {
+        what,
+        profile,
+        json,
+    })
+}
+
 fn parse(args: &[String]) -> Result<Command, String> {
+    if let Some(name @ ("setup" | "run")) = args.first().map(String::as_str) {
+        return parse_wrapped(name, &args[1..]);
+    }
     let mut command = Command::Window;
     let mut profile = None;
     let mut screenshot_section = None;
@@ -146,7 +187,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(command)
 }
 
-const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-step 1..5] [--screenshot-section <name>] [--screenshot-demo build|failed|update|controller|shortcuts|shortcuts-built]] [--software-renderer] [--version]";
+const USAGE: &str = "usage: xmem-launcher setup [sdk|dlls|mesa|vkd3d|wine|prefix|victory|fsr4]... [--profile <id>] [--json]\n       xmem-launcher run shaders|play [--profile <id>] [--json]\n       xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-step 1..5] [--screenshot-section <name>] [--screenshot-demo build|failed|update|controller|shortcuts|shortcuts-built]] [--software-renderer] [--version]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -157,7 +198,29 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Command::Wrapped {
+        what,
+        profile,
+        json,
+    } = &command
+    {
+        return match cli::wrapped(what, profile.as_deref(), *json) {
+            Ok(outcome) => {
+                if let events::Outcome::Failed { message, .. } = &outcome
+                    && !json
+                {
+                    eprintln!("error: {message}");
+                }
+                ExitCode::from(cli::exit_code(&outcome))
+            }
+            Err(e) => {
+                eprintln!("error: {e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let result = match command {
+        Command::Wrapped { .. } => unreachable!("handled above"),
         Command::Window => app::run(args.iter().any(|a| a == "--software-renderer")),
         Command::SelfCheck => app::self_check(),
         Command::Play { profile } => play::play_headless(profile.as_deref()),
@@ -220,6 +283,24 @@ mod tests {
         assert!(parse(&args(&["--profile", "default"])).is_err());
         assert!(parse(&args(&["--profile"])).is_err());
         assert!(parse(&args(&["--nope"])).is_err());
+        assert_eq!(
+            parse(&args(&["setup", "mesa", "vkd3d", "--json"])),
+            Ok(Command::Wrapped {
+                what: cli::Wrapped::Setup(vec!["mesa".into(), "vkd3d".into()]),
+                profile: None,
+                json: true,
+            })
+        );
+        assert_eq!(
+            parse(&args(&["run", "play", "--profile", "p-1a2b3c4d"])),
+            Ok(Command::Wrapped {
+                what: cli::Wrapped::Run(play::RunMode::Play),
+                profile: Some("p-1a2b3c4d".into()),
+                json: false,
+            })
+        );
+        assert!(parse(&args(&["run", "build"])).is_err());
+        assert!(parse(&args(&["setup", "--fast"])).is_err());
         assert_eq!(
             parse(&args(&["--screenshot", "home", "/t/a.png", "800x600"])),
             Ok(Command::Screenshot {

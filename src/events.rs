@@ -32,6 +32,32 @@ pub enum Outcome {
     },
 }
 
+/// What stopped a script, as recognised in its output (builder::parser) or by the launcher's own checks. It goes to
+/// the JSON report (`report`) as an `error` event; the player reads `Outcome::Failed`'s message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// Tools the build needs, with the Arch packages that have them.
+    MissingTools {
+        tools: Vec<String>,
+        packages: Vec<String>,
+    },
+    /// No game dump is set (run.sh `no game:`).
+    NoGame,
+    /// Nothing is built (run.sh `not built yet:`).
+    NotBuilt,
+    LowMemory {
+        available_mib: u64,
+    },
+    /// setup.sh refused: a dependency checkout with changes, a download that is not the file expected.
+    Setup {
+        text: String,
+    },
+    /// The script stopped with this status and said nothing the launcher recognises.
+    Exit {
+        code: Option<i32>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Started {
@@ -53,6 +79,11 @@ pub enum Event {
     Line {
         job: JobId,
         text: String,
+    },
+    /// Why the job is about to fail (sent before its `Finished`).
+    Problem {
+        job: JobId,
+        problem: Problem,
     },
     Finished {
         job: JobId,

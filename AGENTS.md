@@ -5,7 +5,9 @@ xmem Launcher builds [VIctory-xmem](https://github.com/lobomfz/VIctory-xmem) fro
 wording, and [RELEASING.md](RELEASING.md) for tags and releases.
 
 - **Upstream `main` is the only source of truth** for how the emulator, its scripts and its switches behave. Never
-  take anything from a local branch, a local `run.conf`, local logs or a local build.
+  take anything from a local branch, a local `run.conf`, local logs or a local build. The launcher wraps upstream's
+  `setup.sh` and `run.sh` (`cli.rs`, `flows.rs`) and never copies or edits them; the JSON report it writes is
+  described in [docs/events.md](docs/events.md) — change both together.
 - **Nothing from the game** is ever committed or read in tests: no dumps, saves, prefixes, shader caches or logs
   from a real run.
 - **Porting from [Longshot Launcher](https://git.magicbean.dev/MagicBeanDev/LongshotLauncher)** (GPL-3.0-or-later

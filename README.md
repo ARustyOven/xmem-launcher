@@ -34,6 +34,22 @@ On first launch, choose:
 The first build needs the Arch-family build tools the setup step lists (Mesa and vkd3d-proton are built from
 source). Arch and its derivatives are the supported hosts for now.
 
+## Command line
+
+The launcher wraps upstream's `setup.sh` and `run.sh` and takes their arguments. It runs them as the window does:
+the active profile's `run.conf` and Proton, the launcher's checks, the same log in `launcher/logs/`. Close the
+window first.
+
+```sh
+xmem-launcher setup [sdk|dlls|mesa|vkd3d|wine|prefix|victory|fsr4]... [--profile <id>] [--json]
+xmem-launcher run shaders|play [--profile <id>] [--json]
+```
+
+`setup` works on the checkout the launcher last built (it does not fetch); with no steps it runs them all and records
+the build. Without `--json` the scripts' output goes to the terminal; with it, the JSON report does
+([docs/events.md](docs/events.md)), the same one every build and play writes beside its log. The exit status is 0
+when it worked, 1 when it failed and 130 when stopped with Ctrl-C.
+
 ## Build from source
 
 Install Rust 1.98.1 (`rust-toolchain.toml` pins it) and the Slint build dependencies (fontconfig, freetype,

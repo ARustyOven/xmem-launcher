@@ -28,9 +28,18 @@ impl RunMode {
 
 /// Runs `source/run.sh <mode>` through builder::run_script. The profile must already be activated
 /// (flows::prepare). The log goes to `launcher/logs/<mode>-<UTC time>.log`.
+/// What the progress page shows for `mode`: Play prepares shaders, then starts the game.
+pub fn steps(mode: RunMode) -> Vec<Step> {
+    match mode {
+        RunMode::Shaders => vec![Step::Shaders],
+        RunMode::Play => vec![Step::Shaders, Step::Play],
+    }
+}
+
 pub fn run(
     paths: &Paths,
     mode: RunMode,
+    log: &std::path::Path,
     job: JobId,
     sink: &EventSink,
     cancel: &CancelToken,
@@ -43,15 +52,8 @@ pub fn run(
         args: vec![mode.arg().into()],
         env: Vec::new(),
         cwd: paths.source(),
-        log: paths.logs().join(format!(
-            "{}-{}.log",
-            mode.arg(),
-            crate::builder::utc_timestamp()
-        )),
-        steps: match mode {
-            RunMode::Shaders => vec![Step::Shaders],
-            RunMode::Play => vec![Step::Shaders, Step::Play],
-        },
+        log: log.to_path_buf(),
+        steps: steps(mode),
         pid_file: Some(paths.game_pid_file()),
     };
     run_script(&call, job, sink, cancel)

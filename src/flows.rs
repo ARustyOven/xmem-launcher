@@ -147,12 +147,34 @@ pub fn build_job(
         let sha = source.target(pin.as_deref())?;
         source.checkout(&sha)?;
         prepare(&paths, &catalog, &profile)?;
+        let fsr4 = options.include_fsr4 || needs_fsr4(&catalog, &profile);
+        let (log, events) = crate::logbook::run_log(&paths, "build");
         let request = BuildRequest {
-            sha,
-            fsr4: options.include_fsr4 || needs_fsr4(&catalog, &profile),
+            sha: sha.clone(),
+            fsr4,
             accept_msvc_license: options.accept_msvc_license,
+            log: log.clone(),
+            steps: None,
         };
-        builder::build(&paths, &request, toolchain.as_ref(), job, sink, cancel)
+        let report = crate::report::Report::to_file(
+            &events,
+            crate::report::RunInfo {
+                job: "build",
+                steps: builder::setup_steps(fsr4),
+                log: &log,
+                upstream: Some(&sha),
+            },
+        );
+        let result = builder::build(
+            &paths,
+            &request,
+            toolchain.as_ref(),
+            job,
+            &report.sink(sink.clone()),
+            cancel,
+        );
+        report.finish(&result);
+        result
     }
 }
 
@@ -172,13 +194,111 @@ pub fn run_job(
     mode: RunMode,
 ) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
     move |job, sink, cancel| {
-        refuse_while_the_game_runs(&paths)?;
-        if builder::BuildRecord::load(&paths)?.is_none() {
+        run_now(
+            &paths,
+            &catalog,
+            &profile,
+            mode,
+            Vec::new(),
+            job,
+            sink,
+            cancel,
+        )
+    }
+}
+
+/// `run.sh shaders|play` for `profile`, the way the window and `xmem-launcher run` both do it: the launcher's
+/// checks, the profile's run.conf, the log and its JSON report (also written to `also`).
+#[allow(clippy::too_many_arguments)]
+pub fn run_now(
+    paths: &Paths,
+    catalog: &Catalog,
+    profile: &Profile,
+    mode: RunMode,
+    also: Vec<crate::report::Output>,
+    job: JobId,
+    sink: &EventSink,
+    cancel: &CancelToken,
+) -> Result<Outcome> {
+    let (log, events) = crate::logbook::run_log(paths, mode.arg());
+    let built = builder::BuildRecord::load(paths)
+        .ok()
+        .flatten()
+        .map(|b| b.sha);
+    let report = crate::report::Report::to_file_and(
+        &events,
+        also,
+        crate::report::RunInfo {
+            job: mode.arg(),
+            steps: play::steps(mode),
+            log: &log,
+            upstream: built.as_deref(),
+        },
+    );
+    let sink = report.sink(sink.clone());
+    let result = (|| {
+        refuse_while_the_game_runs(paths)?;
+        if built.is_none() {
             bail!("Nothing is built yet. Build first.");
         }
-        prepare(&paths, &catalog, &profile)?;
-        play::run(&paths, mode, job, sink, cancel)
-    }
+        prepare(paths, catalog, profile)?;
+        play::run(paths, mode, &log, job, &sink, cancel)
+    })();
+    report.finish(&result);
+    result
+}
+
+/// `setup.sh [steps]` on the checkout as it is (no fetch, no checkout), for `xmem-launcher setup`: the profile's
+/// run.conf, the launcher's toolchain checks and environment, the log and its JSON report. Every step (no `steps`)
+/// records the build, as the window's Build does.
+#[allow(clippy::too_many_arguments)]
+pub fn setup_now(
+    paths: &Paths,
+    upstream: &Upstream,
+    catalog: &Catalog,
+    profile: &Profile,
+    toolchain: &dyn Toolchain,
+    options: BuildOptions,
+    steps: Option<Vec<Step>>,
+    also: Vec<crate::report::Output>,
+    job: JobId,
+    sink: &EventSink,
+    cancel: &CancelToken,
+) -> Result<Outcome> {
+    let fsr4 = options.include_fsr4 || needs_fsr4(catalog, profile);
+    let (log, events) = crate::logbook::run_log(paths, "setup");
+    let head = Source { paths, upstream }
+        .state(0)
+        .ok()
+        .and_then(|s| s.head);
+    let report = crate::report::Report::to_file_and(
+        &events,
+        also,
+        crate::report::RunInfo {
+            job: "setup",
+            steps: steps.clone().unwrap_or_else(|| builder::setup_steps(fsr4)),
+            log: &log,
+            upstream: head.as_deref(),
+        },
+    );
+    let sink = report.sink(sink.clone());
+    let result = (|| {
+        refuse_while_the_game_runs(paths)?;
+        let sha = head.clone().context(
+            "No upstream checkout yet: press Build in the launcher once, then use setup.",
+        )?;
+        prepare(paths, catalog, profile)?;
+        let request = BuildRequest {
+            sha,
+            fsr4,
+            accept_msvc_license: options.accept_msvc_license,
+            log: log.clone(),
+            steps,
+        };
+        builder::build(paths, &request, toolchain, job, &sink, cancel)
+    })();
+    report.finish(&result);
+    result
 }
 
 /// Fetch for the commit feed (a `JobKind::Fetch` job: not exclusive).

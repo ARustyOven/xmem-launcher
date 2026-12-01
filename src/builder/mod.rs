@@ -56,6 +56,22 @@ impl Step {
         })
     }
 
+    /// The step setup.sh calls `arg` (`mesa`, `fsr4`…).
+    pub fn from_setup_arg(arg: &str) -> Option<Self> {
+        [
+            Step::Sdk,
+            Step::Dlls,
+            Step::Mesa,
+            Step::Vkd3d,
+            Step::Wineserver,
+            Step::Prefix,
+            Step::Victory,
+            Step::Fsr4,
+        ]
+        .into_iter()
+        .find(|step| step.setup_arg() == Some(arg))
+    }
+
     /// The `deps/<name>.log` setup.sh's `logged` writes for this step, if any.
     pub fn dep_log(self) -> Option<&'static str> {
         match self {
@@ -132,6 +148,10 @@ pub struct BuildRequest {
     /// Pass `XWIN_ACCEPT_LICENSE=true` so xwin (setup.sh's Windows SDK step) does not stop at its licence question.
     /// Only true once the player has accepted the licence in the launcher.
     pub accept_msvc_license: bool,
+    /// The job's log (`logbook::run_log`).
+    pub log: PathBuf,
+    /// Only these setup.sh steps (`xmem-launcher setup mesa`); `None`: every step, then the BuildRecord.
+    pub steps: Option<Vec<Step>>,
 }
 
 /// The licence xwin asks about before it downloads the Windows SDK.
@@ -169,13 +189,21 @@ pub fn build(
     });
     let missing = toolchain.missing();
     if !missing.is_empty() {
+        sink.send(crate::events::Event::Problem {
+            job,
+            problem: runner::missing_tools_problem(&missing),
+        });
         return Ok(Outcome::Failed {
             message: crate::builder::runner::missing_tools_message(&missing),
             tail: Vec::new(),
         });
     }
-    let log = paths.logs().join(format!("build-{}.log", utc_timestamp()));
-    for step in setup_steps(request.fsr4) {
+    let log = request.log.clone();
+    let steps = request
+        .steps
+        .clone()
+        .unwrap_or_else(|| setup_steps(request.fsr4));
+    for step in steps {
         sink.send(crate::events::Event::Step { job, step });
         let call = ScriptCall {
             program: paths.source().join("setup.sh"),
@@ -192,6 +220,9 @@ pub fn build(
         if outcome != Outcome::Done {
             return Ok(outcome);
         }
+    }
+    if request.steps.is_some() {
+        return Ok(Outcome::Done);
     }
     let record = BuildRecord {
         sha: request.sha.clone(),
@@ -288,6 +319,8 @@ mod tests {
             sha: "0".repeat(40),
             fsr4: false,
             accept_msvc_license: false,
+            log: PathBuf::from("build-test.log"),
+            steps: None,
         };
         let has = |env: &[(std::ffi::OsString, std::ffi::OsString)]| {
             env.iter()
@@ -325,6 +358,8 @@ mod tests {
                 sha: "abc".into(),
                 fsr4: false,
                 accept_msvc_license: false,
+                log: home.paths.logs().join("build-test.log"),
+                steps: None,
             },
             &tools,
             JobId(10),
@@ -353,6 +388,8 @@ mod tests {
             sha: "0123456789abcdef".into(),
             fsr4: true,
             accept_msvc_license: false,
+            log: home.paths.logs().join("build-test.log"),
+            steps: None,
         };
         assert_eq!(
             build(
@@ -398,6 +435,8 @@ mod tests {
                 sha: "abc".into(),
                 fsr4: false,
                 accept_msvc_license: false,
+                log: home.paths.logs().join("build-test.log"),
+                steps: None,
             },
             &tools,
             JobId(12),

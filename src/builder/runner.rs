@@ -189,6 +189,10 @@ pub fn run_script(
     if status.success() {
         return Ok(Outcome::Done);
     }
+    sink.send(Event::Problem {
+        job,
+        problem: problem_of(strongest.as_ref(), status.code()),
+    });
     let message = failure_message(strongest.as_ref(), &call.program, status.code());
     Ok(Outcome::Failed {
         message,
@@ -310,6 +314,31 @@ fn failure_rank(parsed: &parser::Parsed) -> u8 {
         parser::Parsed::NoGame | parser::Parsed::NotBuilt | parser::Parsed::LowMemory { .. } => 5,
         parser::Parsed::SetupError(_) => 4,
         _ => 0,
+    }
+}
+
+/// The structured form of what `failure_message` tells the player.
+fn problem_of(parsed: Option<&parser::Parsed>, code: Option<i32>) -> crate::events::Problem {
+    use crate::events::Problem;
+    match parsed {
+        Some(parser::Parsed::MissingTools(tools)) => missing_tools_problem(tools),
+        Some(parser::Parsed::NoGame) => Problem::NoGame,
+        Some(parser::Parsed::NotBuilt) => Problem::NotBuilt,
+        Some(parser::Parsed::LowMemory { available_mib }) => Problem::LowMemory {
+            available_mib: *available_mib,
+        },
+        Some(parser::Parsed::SetupError(text)) => Problem::Setup { text: text.clone() },
+        _ => Problem::Exit { code },
+    }
+}
+
+pub(super) fn missing_tools_problem(tools: &[String]) -> crate::events::Problem {
+    crate::events::Problem::MissingTools {
+        tools: tools.to_vec(),
+        packages: arch_packages(tools)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
     }
 }
 

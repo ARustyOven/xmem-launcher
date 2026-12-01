@@ -29,6 +29,18 @@ pub fn job_log(paths: &Paths, kind: &str) -> PathBuf {
         .join(format!("{kind}-{}.log", crate::builder::utc_timestamp()))
 }
 
+/// A job's log and its JSON report beside it: `<kind>-<UTC time>.log` and `<kind>-<UTC time>.events.jsonl`.
+pub fn run_log(paths: &Paths, kind: &str) -> (PathBuf, PathBuf) {
+    let log = job_log(paths, kind);
+    let events = events_of(&log);
+    (log, events)
+}
+
+/// The JSON report (`report`) that goes with a launcher log.
+pub fn events_of(log: &Path) -> PathBuf {
+    log.with_extension("events.jsonl")
+}
+
 /// Launcher job logs and every profile's run.sh logs, newest first. Symlinks are ignored.
 pub fn list(paths: &Paths) -> Result<Vec<LogFile>> {
     let mut logs = Vec::new();
@@ -122,12 +134,25 @@ pub fn save_all(paths: &Paths, to: &Path) -> Result<()> {
             let entry_name = relative
                 .to_string_lossy()
                 .replace(std::path::MAIN_SEPARATOR, "/");
-            zip.start_file(entry_name, options)?;
+            zip.start_file(entry_name.as_str(), options)?;
             let mut input = File::open(&log.path)?;
             let length = input.metadata()?.len();
             let start = length.saturating_sub(ZIP_LOG_LIMIT);
             input.seek(SeekFrom::Start(start))?;
             std::io::copy(&mut input.take(ZIP_LOG_LIMIT), &mut zip)?;
+            let events = events_of(&log.path);
+            if events.is_file() {
+                zip.start_file(
+                    events_of(Path::new(&entry_name))
+                        .to_string_lossy()
+                        .into_owned(),
+                    options,
+                )?;
+                let mut input = File::open(&events)?;
+                let length = input.metadata()?.len();
+                input.seek(SeekFrom::Start(length.saturating_sub(ZIP_LOG_LIMIT)))?;
+                std::io::copy(&mut input.take(ZIP_LOG_LIMIT), &mut zip)?;
+            }
         }
         let file = zip.finish()?;
         file.sync_all()?;
@@ -157,6 +182,7 @@ pub fn prune(paths: &Paths, keep: usize) -> Result<usize> {
     entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     let mut removed = 0;
     for (_, path) in entries.into_iter().skip(keep) {
+        let _ = fs::remove_file(events_of(&path));
         fs::remove_file(path)?;
         removed += 1;
     }
