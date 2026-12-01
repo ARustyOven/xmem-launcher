@@ -121,8 +121,12 @@ export component PageScaffold inherits Rectangle {
     in property <string> header-action-label;
     callback header-action();
     background: Ink.page;
+    // The page scrolls at its natural height instead of squeezing its content into the visible area.
     ScrollView {
-        VerticalLayout {
+        content-width: self.visible-width;
+        content-height: max(page.preferred-height, self.visible-height);
+        page := VerticalLayout {
+            width: parent.width; alignment: start;
             padding-left: root.settings-content ? Ink.settings-padding : Ink.page-padding;
             padding-right: root.settings-content ? Ink.settings-padding : Ink.page-padding;
             padding-top: root.top-padding;
@@ -168,7 +172,8 @@ export component CardRow inherits Rectangle {
             if root.warn-note != "": Text { text: Locale.t(root.warn-note); color: Ink.warn-text; font-size: Ink.help-size; wrap: word-wrap; }
         }
         Rectangle { horizontal-stretch: 1; }
-        @children
+        // The control sits on the row's centre line, like the title/help group.
+        VerticalLayout { alignment: center; @children }
     }
 }
 

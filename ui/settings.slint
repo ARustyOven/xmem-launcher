@@ -81,8 +81,12 @@ component SettingsScaffold inherits Rectangle {
     in property <string> subtitle;
     in property <length> top-padding: 32px;
     background: Ink.page;
-    ScrollView {
-        VerticalLayout {
+    // The page scrolls at its natural height instead of squeezing its rows into the visible area.
+    scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(page.preferred-height, self.visible-height);
+        page := VerticalLayout {
+            width: parent.width; alignment: start;
             padding-left: Ink.settings-padding; padding-right: Ink.settings-padding;
             padding-top: root.top-padding; padding-bottom: 28px; spacing: 20px;
             VerticalLayout {
@@ -99,15 +103,13 @@ component SettingControl inherits Rectangle {
     in property <SettingRow> setting-data;
     in property <int> index;
     width: 220px;
+    height: 44px;
     background: transparent;
-    if setting-data.kind == "bool": HorizontalLayout {
-        width: 220px;
-        Rectangle { horizontal-stretch: 1; }
-        Toggle {
-            checked: setting-data.value == "1" || setting-data.value == "on";
-            label: setting-data.label;
-            toggled(value) => { SettingsView.edit-setting(setting-data.key, value ? "1" : "0"); }
-        }
+    if setting-data.kind == "bool": Toggle {
+        x: parent.width - self.width; y: (parent.height - self.height) / 2;
+        checked: setting-data.value == "1" || setting-data.value == "on";
+        label: setting-data.label;
+        toggled(value) => { SettingsView.edit-setting(setting-data.key, value ? "1" : "0"); }
     }
     if setting-data.kind == "choice": Select {
         width: 220px; model: setting-data.options; current-value: setting-data.value;
@@ -127,8 +129,8 @@ component SettingControl inherits Rectangle {
     }
     if setting-data.kind == "advanced": HorizontalLayout {
         spacing: 8px;
-        TextField { horizontal-stretch: 1; width: 0px; text: setting-data.key; label: "Key"; placeholder: "KEY"; error: setting-data.error != ""; edited(value) => { SettingsView.advanced-edit(index, value, setting-data.value); } }
-        TextField { horizontal-stretch: 1; width: 0px; text: setting-data.value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-edit(index, setting-data.key, value); } }
+        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.key; label: "Key"; placeholder: "KEY"; error: setting-data.error != ""; edited(value) => { SettingsView.advanced-edit(index, value, setting-data.value); } }
+        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-edit(index, setting-data.key, value); } }
         IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } }
     }
 }
@@ -266,7 +268,7 @@ export component SettingsPage inherits Rectangle {
                         CardRow { vertical-stretch: 0; title: "Language"; help: "Language used throughout the launcher."; divider: true;
                             Select { width: 220px; model: [Locale.t("Automatic"), Locale.t("English"), Locale.t("Español"), Locale.t("Português (Brasil)")]; current-value: SettingsView.language == "en" ? Locale.t("English") : SettingsView.language == "es" ? Locale.t("Español") : SettingsView.language == "pt-BR" ? Locale.t("Português (Brasil)") : Locale.t("Automatic"); selected(value) => { SettingsView.language-change(value == Locale.t("English") ? "en" : value == Locale.t("Español") ? "es" : value == Locale.t("Português (Brasil)") ? "pt-BR" : ""); } }
                         }
-                        CardRow { height: 76px; vertical-stretch: 0; title: "Installed version"; help: "Current launcher version."; divider: true; Text { width: 220px; text: "xmem Launcher " + SettingsView.launcher-version; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
+                        CardRow { vertical-stretch: 0; title: "Installed version"; help: "Current launcher version."; divider: true; Text { width: 220px; text: "xmem Launcher " + SettingsView.launcher-version; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
                         CardRow { vertical-stretch: 0; title: "Launcher updates"; help: SettingsView.update-status == "" ? "Check for a newer version." : SettingsView.update-status; divider: true;
                             Action { width: 220px; label: "Check for updates"; kind: ActionKind.secondary; enabled: !SettingsView.launcher-update-busy; activate => { SettingsView.check-updates(); } }
                         }
@@ -302,55 +304,44 @@ export component SettingsPage inherits Rectangle {
                 title: SettingsView.section;
                 subtitle: Locale.fill("Saved to {profile}. Takes effect the next time you press Play.", "profile", SettingsView.profile-name);
                 VerticalLayout {
-                    spacing: 16px; vertical-stretch: 0;
+                    // Cards keep their content's height; the page's spare room stays below them.
+                    spacing: 16px; vertical-stretch: 0; alignment: start;
                     if SettingsView.section == "Advanced": Body { text: Locale.t("Variables passed to run.sh as they are. GAME, PROTON, WINEPREFIX and VICTORY_DATA_DIR are set by the launcher."); height: 36px; vertical-stretch: 0; }
                     if SettingsView.section == "Advanced": Card {
                         horizontal-stretch: 1; vertical-stretch: 0;
-                        height: 94px + SettingsView.rows.length * 76px + (SettingsView.advanced-error-index >= 0 ? 20px : 0px);
+                        // Every row, including Add, uses the same columns: key, value, then a 140 px action slot.
                         VerticalLayout {
-                            x: 0px; width: parent.width; padding-top: 8px; padding-bottom: 8px;
-                            for row[index] in SettingsView.rows: Rectangle {
-                                horizontal-stretch: 1;
-                                height: SettingsView.advanced-error-index == index ? 96px : 76px;
-                                vertical-stretch: 0; background: transparent;
-                                VerticalLayout {
-                                    width: parent.width;
-                                    height: SettingsView.advanced-error-index == index ? 96px : 76px;
-                                    HorizontalLayout {
-                                        width: parent.width; padding-left: 22px; padding-right: 22px; spacing: 8px; height: 76px; alignment: center;
-                                        TextField { horizontal-stretch: 1; width: (parent.width - 96px) / 2; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
-                                        TextField { horizontal-stretch: 1; width: (parent.width - 96px) / 2; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
-                                        Rectangle { width: 36px; height: 44px; background: transparent; IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } } }
-                                    }
-                                    if SettingsView.advanced-error-index == index: HorizontalLayout { vertical-stretch: 0; spacing: 0px; Rectangle { width: 22px; } Text { horizontal-stretch: 1; height: 18px; text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; vertical-stretch: 0; } Rectangle { width: 22px; } }
-                                    if index < SettingsView.rows.length - 1: Rectangle { x: 0px; height: 1px; width: parent.width; background: Ink.line; }
-                                }
-                            }
-                            Rectangle {
-                                width: parent.width; height: 76px; vertical-stretch: 0; background: transparent;
-                                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Ink.line; }
+                            for row[index] in SettingsView.rows: VerticalLayout {
                                 HorizontalLayout {
-                                    horizontal-stretch: 1;
-                                    padding-left: 22px; padding-right: 22px; spacing: 8px;
-                                    TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
-                                    TextField { horizontal-stretch: 1; width: (parent.width - 240px) / 2; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
-                                    Action { width: 180px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                                    padding-left: Ink.row-padding-x; padding-right: Ink.row-padding-x; padding-top: Ink.row-padding-y; padding-bottom: SettingsView.advanced-error-index == index ? 6px : Ink.row-padding-y;
+                                    spacing: 8px;
+                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
+                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
+                                    HorizontalLayout { width: 140px; alignment: end; VerticalLayout { alignment: center; IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } } } }
                                 }
+                                if SettingsView.advanced-error-index == index: HorizontalLayout {
+                                    padding-left: Ink.row-padding-x; padding-right: Ink.row-padding-x; padding-bottom: Ink.row-padding-y;
+                                    Text { text: SettingsView.advanced-error; color: Ink.warn-text; font-size: 13px; wrap: word-wrap; }
+                                }
+                                Rectangle { height: 1px; background: Ink.line; }
+                            }
+                            HorizontalLayout {
+                                padding-left: Ink.row-padding-x; padding-right: Ink.row-padding-x; padding-top: Ink.row-padding-y; padding-bottom: Ink.row-padding-y;
+                                spacing: 8px;
+                                TextField { horizontal-stretch: 1; min-width: 80px; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
+                                TextField { horizontal-stretch: 1; min-width: 80px; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
+                                Action { width: 140px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
                             }
                         }
                     }
                     if SettingsView.section != "Advanced": Card {
                         horizontal-stretch: 1; vertical-stretch: 0;
                         VerticalLayout {
-                            x: 0px; width: parent.width;
-                            for row[index] in SettingsView.rows: Rectangle {
-                                horizontal-stretch: 1;
-                                height: row.note != "" ? 92px : 76px; vertical-stretch: 0; background: transparent;
-                                CardRow {
-                                    height: row.note != "" ? 92px : 76px; vertical-stretch: 0;
-                                    title: row.label; help: row.help; warn-note: row.note; divider: index < SettingsView.rows.length - 1;
-                                    SettingControl { setting-data: row; index: index; }
-                                }
+                            // Rows take their content's height (76 px minimum), so wrapped help never meets the divider.
+                            for row[index] in SettingsView.rows: CardRow {
+                                vertical-stretch: 0;
+                                title: row.label; help: row.help; warn-note: row.note; divider: index < SettingsView.rows.length - 1;
+                                SettingControl { setting-data: row; index: index; }
                             }
                         }
                     }
