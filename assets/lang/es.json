@@ -453,5 +453,8 @@
   "Kept for every profile.": "Se conservan para todos los perfiles.",
   "Kept so you can restore a profile.": "Se conservan para restaurar un perfil.",
   "LAUNCHER": "LANZADOR",
-  "Downloads": "Descargas"
+  "Downloads": "Descargas",
+  "{name} · backed up {time}": "{name} · copia de seguridad {time}",
+  "{name} · no backup yet": "{name} · aún sin copia de seguridad",
+  "{console} profile": "Perfil {console}"
 }

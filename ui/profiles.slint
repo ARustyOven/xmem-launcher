@@ -9,6 +9,7 @@ export struct ProfileRow {
     colour: color,
     initial: string,
     playing: bool,
+    detail: string,
 }
 
 export struct BackupRow {
@@ -116,7 +117,7 @@ export component ProfilesPage inherits Rectangle {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 Text { text: row.name; color: ProfilesView.selected-index == index ? Ink.text : Ink.muted; font-size: 15px; font-weight: 600; overflow: elide; }
-                                Text { text: row.playing ? Locale.t("Playing now") : ""; color: Ink.muted; font-size: 13px; }
+                                if row.detail != "": Text { text: row.detail; color: Ink.muted; font-size: 13px; overflow: elide; }
                             }
                         }
                     }
@@ -139,31 +140,52 @@ export component ProfilesPage inherits Rectangle {
                 rename-name := TextInput { text: ProfilesView.selected-name; accepted => { ProfilesView.rename-profile(rename-name.text); } }
                 Action { label: Locale.t("Save"); kind: ActionKind.primary; activate => { ProfilesView.rename-profile(rename-name.text); } }
             }
-            if !ProfilesView.renaming && root.width >= 1100px && Locale.language == "en": HorizontalLayout {
+            if !ProfilesView.renaming && root.width >= 1360px && Locale.language == "en": HorizontalLayout {
+                spacing: 20px;
                 VerticalLayout {
                     horizontal-stretch: 1;
                     Heading { text: ProfilesView.selected-name == "" ? ProfilesView.profile-rows[ProfilesView.selected-index].name : ProfilesView.selected-name; font-size: 34px; }
                     Body { text: Locale.t("Its own Proton prefix, saves and settings. The build is shared with every profile."); max-height: 22px; overflow: elide; }
                 }
-                for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
-                    value: colour;
-                    label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
-                    selected: ProfilesView.selected-colour == colour;
-                    activate => { ProfilesView.choose-colour(colour); }
+                // Swatches and Rename share the title's centre line, with room between them.
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 20px;
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
+                                    value: colour;
+                                    label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
+                                    selected: ProfilesView.selected-colour == colour;
+                                    activate => { ProfilesView.choose-colour(colour); }
+                                }
+                            }
+                        }
+                        Action { label: Locale.t("Rename"); width: 120px; activate => { ProfilesView.renaming = true; } }
+                    }
                 }
-                Action { label: Locale.t("Rename"); width: 120px; activate => { ProfilesView.renaming = true; } }
             }
-            if !ProfilesView.renaming && (root.width < 1100px || Locale.language != "en"): VerticalLayout {
+            if !ProfilesView.renaming && (root.width < 1360px || Locale.language != "en"): VerticalLayout {
                 spacing: 8px;
                 Text { text: ProfilesView.selected-name == "" ? ProfilesView.profile-rows[ProfilesView.selected-index].name : ProfilesView.selected-name; color: Ink.text; font-size: Ink.page-title-size; font-weight: 800; height: 42px; vertical-stretch: 0; }
                 Body { text: Locale.t("Its own Proton prefix, saves and settings. The build is shared with every profile."); max-height: 22px; overflow: elide; }
                 HorizontalLayout {
-                    spacing: 8px;
-                    for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
-                        value: colour;
-                        label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
-                        selected: ProfilesView.selected-colour == colour;
-                        activate => { ProfilesView.choose-colour(colour); }
+                    spacing: 20px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for colour[index] in ["#ff3d9a", "#7b5cff", "#ff8a3d", "#b8a9ff", "#5ec8ff", "#ffd166"]: ColourSwatch {
+                                value: colour;
+                                label: index == 0 ? "Pink" : index == 1 ? "Violet" : index == 2 ? "Orange" : index == 3 ? "Lavender" : index == 4 ? "Sky blue" : "Gold";
+                                selected: ProfilesView.selected-colour == colour;
+                                activate => { ProfilesView.choose-colour(colour); }
+                            }
+                        }
                     }
                     Action { label: Locale.t("Rename"); width: 120px; activate => { ProfilesView.renaming = true; } }
                 }

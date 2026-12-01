@@ -453,5 +453,8 @@
   "Kept for every profile.": "Mantidos para todos os perfis.",
   "Kept so you can restore a profile.": "Mantidos para você restaurar um perfil.",
   "LAUNCHER": "INICIALIZADOR",
-  "Downloads": "Downloads"
+  "Downloads": "Downloads",
+  "{name} · backed up {time}": "{name} · backup {time}",
+  "{name} · no backup yet": "{name} · ainda sem backup",
+  "{console} profile": "Perfil {console}"
 }

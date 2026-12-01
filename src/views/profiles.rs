@@ -23,6 +23,8 @@ struct ProfileModel {
     colour: String,
     initial: String,
     playing: bool,
+    /// The row's second line: "Playing now" for the active profile, else its console.
+    detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +53,19 @@ fn action_allowed(action: Action, busy: bool, is_active: bool, profile_count: us
     }
 }
 
-fn profile_model(profile: &Profile, active: &ProfileId) -> ProfileModel {
+fn profile_model(
+    profile: &Profile,
+    active: &ProfileId,
+    catalog: &crate::settings::Catalog,
+) -> ProfileModel {
+    let playing = &profile.id == active;
+    let detail = if playing {
+        crate::i18n::t("Playing now")
+    } else {
+        console_label(profile, catalog)
+            .map(|console| crate::i18n::tf("{console} profile", &[("console", &console)]))
+            .unwrap_or_default()
+    };
     ProfileModel {
         id: profile.id.as_str().into(),
         name: profile.name.clone(),
@@ -63,8 +77,21 @@ fn profile_model(profile: &Profile, active: &ProfileId) -> ProfileModel {
             .unwrap_or('?')
             .to_uppercase()
             .to_string(),
-        playing: &profile.id == active,
+        playing,
+        detail,
     }
+}
+
+/// The profile's CONSOLE choice, by its label ("Series S").
+fn console_label(profile: &Profile, catalog: &crate::settings::Catalog) -> Option<String> {
+    let setting = catalog.get("CONSOLE")?;
+    let value = profile
+        .settings
+        .curated
+        .get("CONSOLE")
+        .unwrap_or(&setting.default);
+    let index = setting.choices.iter().position(|c| c == value)?;
+    setting.choice_labels.get(index).cloned()
 }
 
 fn valid_colour(value: &str) -> Option<&'static str> {
@@ -129,8 +156,8 @@ fn tree_size(path: &Path) -> u64 {
         .sum()
 }
 
-fn profile_size_message(prefix: &Path, bytes: u64) -> String {
-    if !prefix.exists() {
+fn profile_size_message(profile: &crate::paths::ProfilePaths, bytes: u64) -> String {
+    if !profile.prefix().exists() && !profile.game_data().exists() {
         player_message("Not created yet")
     } else {
         crate::i18n::fill(
@@ -150,6 +177,7 @@ fn slint_profiles(rows: &[ProfileModel]) -> ModelRc<ProfileRow> {
                 colour: crate::app::parse_colour(&row.colour).unwrap(),
                 initial: row.initial.clone().into(),
                 playing: row.playing,
+                detail: row.detail.clone().into(),
             })
             .collect::<Vec<_>>(),
     ))
@@ -177,7 +205,10 @@ fn refresh(
     let global = window.global::<ProfilesView>();
     let profiles = ctx.profiles().list()?;
     let active = ctx.active_profile()?.id;
-    let rows: Vec<_> = profiles.iter().map(|p| profile_model(p, &active)).collect();
+    let rows: Vec<_> = profiles
+        .iter()
+        .map(|p| profile_model(p, &active, &ctx.catalog))
+        .collect();
     let selected_index = selected
         .and_then(|id| profiles.iter().position(|p| &p.id == id))
         .or_else(|| profiles.iter().position(|p| p.id == active))
@@ -234,12 +265,12 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
         .set_state_size(player_message("Calculating…").into());
     std::thread::spawn(move || {
         let profile = paths.profile(&id);
-        if !profile.prefix().exists() {
+        if !profile.prefix().exists() && !profile.game_data().exists() {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
                     window
                         .global::<ProfilesView>()
-                        .set_state_size(profile_size_message(&profile.prefix(), 0).into());
+                        .set_state_size(profile_size_message(&profile, 0).into());
                 }
             });
             return;
@@ -249,7 +280,7 @@ fn refresh_size(window: &AppWindow, ctx: &AppContext, profile: &Profile) {
             if let Some(window) = weak.upgrade() {
                 window
                     .global::<ProfilesView>()
-                    .set_state_size(profile_size_message(&profile.prefix(), bytes).into());
+                    .set_state_size(profile_size_message(&profile, bytes).into());
             }
         });
     });
@@ -740,18 +771,20 @@ mod tests {
     }
 
     #[test]
-    fn missing_prefix_says_not_created_even_when_game_data_exists() {
+    fn not_created_only_when_neither_prefix_nor_saves_exist() {
         let temp = tempfile::tempdir().unwrap();
         let paths = crate::paths::ProfilePaths {
             root: temp.path().join("profile"),
         };
+        assert_eq!(profile_size_message(&paths, 0), "Not created yet");
+
+        // Saves restored from a saves-only backup count, even before Proton makes the prefix.
         std::fs::create_dir_all(paths.game_data()).unwrap();
         std::fs::write(paths.game_data().join("save.dat"), b"save").unwrap();
-
-        assert_eq!(profile_size_message(&paths.prefix(), 4), "Not created yet");
+        assert_eq!(profile_size_message(&paths, 4), "4 B on disk");
 
         std::fs::create_dir_all(paths.prefix()).unwrap();
-        assert_eq!(profile_size_message(&paths.prefix(), 4), "4 B on disk");
+        assert_eq!(profile_size_message(&paths, 4), "4 B on disk");
     }
 
     #[test]
@@ -767,9 +800,19 @@ mod tests {
     #[test]
     fn profile_and_backup_rows_and_action_rules() {
         let profile = Profile::new(ProfileId::default_id(), "Player");
-        let row = profile_model(&profile, &ProfileId::default_id());
+        let catalog = crate::settings::Catalog::builtin().unwrap();
+        let row = profile_model(&profile, &ProfileId::default_id(), &catalog);
         assert_eq!(row.initial, "P");
         assert!(row.playing);
+        assert_eq!(row.detail, "Playing now");
+        let mut couch = Profile::new(ProfileId::parse("p-1a2b3c4d").unwrap(), "Couch");
+        couch
+            .settings
+            .curated
+            .insert("CONSOLE".into(), "series-s".into());
+        let row = profile_model(&couch, &ProfileId::default_id(), &catalog);
+        assert!(!row.playing);
+        assert_eq!(row.detail, "Series S profile");
         assert_eq!(row.colour, "#ff3d9a");
         assert!(action_allowed(Action::Switch, false, false, 2));
         assert!(!action_allowed(Action::Switch, true, false, 2));

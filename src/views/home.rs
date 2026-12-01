@@ -170,11 +170,11 @@ fn update(window: &AppWindow, ctx: &AppContext) {
         .first()
         .map(|b| {
             crate::i18n::tf(
-                "{name} · {time}",
+                "{name} · backed up {time}",
                 &[("name", &profile.name), ("time", &relative_time(b.created))],
             )
         })
-        .unwrap_or_else(|| "No backup yet".into());
+        .unwrap_or_else(|| crate::i18n::tf("{name} · no backup yet", &[("name", &profile.name)]));
     ui.set_backup_status(shared(backup_text));
     let prefs = ctx.prefs.borrow();
     let channel = prefs.channel;

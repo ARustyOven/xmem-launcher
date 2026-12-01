@@ -54,7 +54,10 @@ component StepRow inherits Pressable {
         padding-left: 14px;
         padding-right: 8px;
         spacing: 14px;
-        Rectangle {
+        // The circle sits on the label's centre line, not the row's top edge.
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
             width: 28px;
             height: 28px;
             border-radius: 14px;
@@ -68,6 +71,7 @@ component StepRow inherits Pressable {
                 font-weight: 700;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+            }
             }
         }
         VerticalLayout {
