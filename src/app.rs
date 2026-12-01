@@ -152,17 +152,35 @@ pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, WindowAdapter};
 
-    struct Offscreen(Rc<MinimalSoftwareWindow>);
+    type Queue = std::sync::Arc<std::sync::Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+    struct Offscreen(Rc<MinimalSoftwareWindow>, Queue);
+    struct Proxy(Queue);
+    impl slint::platform::EventLoopProxy for Proxy {
+        fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+            Ok(())
+        }
+        fn invoke_from_event_loop(
+            &self,
+            event: Box<dyn FnOnce() + Send>,
+        ) -> Result<(), slint::EventLoopError> {
+            self.0.lock().unwrap().push(event);
+            Ok(())
+        }
+    }
     impl Platform for Offscreen {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
             Ok(self.0.clone())
+        }
+        fn new_event_loop_proxy(&self) -> Option<Box<dyn slint::platform::EventLoopProxy>> {
+            Some(Box::new(Proxy(self.1.clone())))
         }
     }
 
     let page = page_named(page).with_context(|| format!("no page called {page}"))?;
     let (width, height) = size;
     let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Offscreen(surface.clone())))
+    let queue: Queue = Default::default();
+    slint::platform::set_platform(Box::new(Offscreen(surface.clone(), queue.clone())))
         .map_err(|e| anyhow::anyhow!("set the off-screen platform: {e}"))?;
     surface.set_size(slint::PhysicalSize::new(width, height));
 
@@ -172,7 +190,17 @@ pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result
     let _ctx = build(&window, paths, prefs)?;
     window.global::<Shell>().set_page(page);
     window.show().context("show the off-screen window")?;
-    slint::platform::update_timers_and_animations();
+    // Let the views' background loads (lists, sizes, git state) land before drawing: run what they post to the
+    // event loop for a moment, the way the real loop would.
+    let settle = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while std::time::Instant::now() < settle {
+        let posted: Vec<_> = std::mem::take(&mut *queue.lock().unwrap());
+        for f in posted {
+            f();
+        }
+        slint::platform::update_timers_and_animations();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
 
     let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
     surface.request_redraw();
