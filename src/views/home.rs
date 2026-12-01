@@ -1,10 +1,356 @@
-//! Home (ui/home.slint, HomeView): status, Play, Prepare shaders, the commit feed and Update, the launcher-update banner. Owned by wave task 2B.
+//! Home (ui/home.slint): status, actions, upstream feed and launcher-update banner.
 use std::rc::Rc;
 
-use launcher_ui::AppWindow;
+use launcher_ui::{AppWindow, FeedRow, HomeView, Page, Shell};
+use slint::ComponentHandle;
 
 use crate::app::AppContext;
+use crate::builder::{self, toolchain::HostToolchain};
+use crate::events::{Event, JobKind};
+use crate::flows;
+use crate::play::RunMode;
+use crate::profiles::ProtonChoice;
+use crate::source::{Commit, Source};
+
+fn shared(value: impl Into<String>) -> slint::SharedString {
+    value.into().into()
+}
+
+fn update(window: &AppWindow, ctx: &AppContext) {
+    let ui = window.global::<HomeView>();
+    let profile = match ctx.active_profile() {
+        Ok(p) => p,
+        Err(e) => {
+            ui.set_game_status(shared(e.to_string()));
+            return;
+        }
+    };
+    let build = builder::BuildRecord::load(&ctx.paths).ok().flatten();
+    let busy_kind = ctx.jobs.running().last().map(|(_, kind)| *kind);
+    let building = busy_kind == Some(JobKind::Build);
+    ui.set_ready(true);
+    ui.set_built(build.is_some());
+    ui.set_building(building);
+    ui.set_busy_message(false);
+    let console = ctx
+        .catalog
+        .get("CONSOLE")
+        .map(|s| {
+            let value = profile
+                .settings
+                .curated
+                .get("CONSOLE")
+                .unwrap_or(&s.default);
+            s.choices
+                .iter()
+                .position(|c| c == value)
+                .and_then(|i| s.choice_labels.get(i))
+                .cloned()
+                .unwrap_or_else(|| value.clone())
+        })
+        .unwrap_or_else(|| "Series X".into());
+    let resolution = ctx
+        .catalog
+        .get("VICTORY_OUTPUT")
+        .map(|s| {
+            profile
+                .settings
+                .curated
+                .get("VICTORY_OUTPUT")
+                .cloned()
+                .unwrap_or_else(|| s.default.clone())
+        })
+        .unwrap_or_else(|| "2560x1440".into())
+        .replace('x', "×");
+    let sha = build
+        .as_ref()
+        .map(|b| b.sha.chars().take(7).collect::<String>())
+        .unwrap_or_default();
+    let sha_line = if sha.is_empty() {
+        String::new()
+    } else {
+        format!("Build {sha} · {console} · {resolution}")
+    };
+    let line = if !sha_line.is_empty() {
+        sha_line
+    } else {
+        format!("{console} · {resolution}")
+    };
+    ui.set_build_sha(shared(sha));
+    ui.set_subline(shared(line));
+    match &profile.game_dir {
+        Some(dir) => {
+            let missing = flows::missing_game_files(dir);
+            ui.set_game_warning(!missing.is_empty());
+            ui.set_game_status(shared(if missing.is_empty() {
+                dir.display().to_string()
+            } else {
+                format!("{} · missing {}", dir.display(), missing.join(", "))
+            }));
+        }
+        None => {
+            ui.set_game_warning(true);
+            ui.set_game_status(shared("Choose a game folder"));
+        }
+    }
+    let (proton_name, proton_warn) = match &profile.proton {
+        ProtonChoice::LatestGe => match crate::proton::newest_managed(&ctx.paths) {
+            Some(p) => (format!("{}, managed by the launcher", p.name), p.warns()),
+            None => ("No GE-Proton installed".into(), true),
+        },
+        ProtonChoice::Path { path } => {
+            let installs = crate::proton::detect(
+                &ctx.paths,
+                &std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_default(),
+            );
+            let p = installs.iter().find(|p| p.path == *path);
+            (
+                p.map(|p| p.name.clone())
+                    .unwrap_or_else(|| path.display().to_string()),
+                p.is_none_or(|p| p.warns()),
+            )
+        }
+    };
+    ui.set_proton_status(shared(proton_name));
+    ui.set_proton_warning(proton_warn);
+    let backups = crate::backups::list(&ctx.paths, &profile.id).unwrap_or_default();
+    let backup_text = backups
+        .first()
+        .map(|b| format!("{} · {}", profile.name, relative_time(b.created)))
+        .unwrap_or_else(|| "No backup yet".into());
+    ui.set_backup_status(shared(backup_text));
+    let prefs = ctx.prefs.borrow();
+    ui.set_pin_note(shared(
+        prefs
+            .pin
+            .as_ref()
+            .map(|s| s.chars().take(7).collect::<String>())
+            .unwrap_or_default(),
+    ));
+    let banner = window.global::<Shell>().get_launcher_update();
+    ui.set_launcher_update(shared(if banner.is_empty() {
+        String::new()
+    } else {
+        format!("xmem Launcher {banner} is available.")
+    }));
+}
+
+fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
+    let paths = ctx.paths.clone();
+    let upstream = ctx.prefs.borrow().upstream.clone();
+    let pinned = ctx.prefs.borrow().pin.is_some();
+    std::thread::spawn(move || {
+        let result = Source {
+            paths: &paths,
+            upstream: &upstream,
+        }
+        .state(20)
+        .map(|state| {
+            (
+                state,
+                builder::BuildRecord::load(&paths)
+                    .ok()
+                    .flatten()
+                    .map(|b| b.sha),
+            )
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            let ui = window.global::<HomeView>();
+            match result {
+                Ok((state, installed)) => {
+                    ui.set_feed_error(shared(""));
+                    let installed_short = installed
+                        .as_ref()
+                        .map(|sha| sha.chars().take(7).collect::<String>());
+                    let mut rows: Vec<FeedRow> = state
+                        .behind
+                        .iter()
+                        .map(|c| feed_row(c, installed_short.as_deref() == Some(c.short())))
+                        .collect();
+                    if let Some(sha) = installed
+                        && !rows
+                            .iter()
+                            .any(|r| r.sha.as_str() == sha.chars().take(7).collect::<String>())
+                    {
+                        rows.push(FeedRow {
+                            sha: shared(sha.chars().take(7).collect::<String>()),
+                            title: shared("Installed build"),
+                            detail: shared("Installed"),
+                            installed: true,
+                        });
+                    }
+                    ui.set_feed(slint::ModelRc::new(slint::VecModel::from(rows)));
+                    let count = state.behind.len();
+                    ui.set_feed_heading(shared(format!("{count} new commits")));
+                    ui.set_feed_note(shared(if pinned {
+                        "Pinned commit"
+                    } else {
+                        "Upstream · main"
+                    }));
+                }
+                Err(_) => ui.set_feed_error(shared("Could not check for new commits")),
+            }
+        });
+    });
+}
+fn feed_row(c: &Commit, installed: bool) -> FeedRow {
+    FeedRow {
+        sha: shared(c.short()),
+        title: shared(&c.title),
+        detail: shared(format!("{} · {}", c.author, relative_time(c.time))),
+        installed,
+    }
+}
+fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
+    let Ok(profile) = ctx.active_profile() else {
+        return;
+    };
+    let prefs = ctx.prefs.borrow().clone();
+    let paths = ctx.paths.clone();
+    let catalog = ctx.catalog.clone();
+    let started = ctx.jobs.spawn(
+        JobKind::Build,
+        ctx.sink.clone(),
+        flows::build_job(
+            paths,
+            prefs.upstream,
+            prefs.pin,
+            catalog,
+            profile,
+            Box::new(HostToolchain::from_env()),
+        ),
+    );
+    if started.is_some() {
+        ctx.navigate(Page::Launch);
+    } else {
+        window.global::<HomeView>().set_busy_message(true);
+    }
+}
+fn start_run(window: &AppWindow, ctx: &Rc<AppContext>, mode: RunMode) {
+    let Ok(profile) = ctx.active_profile() else {
+        return;
+    };
+    let kind = if mode == RunMode::Play {
+        JobKind::Play
+    } else {
+        JobKind::Shaders
+    };
+    let job = ctx.jobs.spawn(
+        kind,
+        ctx.sink.clone(),
+        flows::run_job(ctx.paths.clone(), ctx.catalog.clone(), profile, mode),
+    );
+    if job.is_some() {
+        ctx.navigate(Page::Launch);
+    } else {
+        window.global::<HomeView>().set_busy_message(true);
+    }
+}
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
-    let _ = (window, ctx);
+    update(window, ctx);
+    let weak = window.as_weak();
+    let context = ctx.clone();
+    window.global::<HomeView>().on_play(move || {
+        if let Some(w) = weak.upgrade() {
+            start_run(&w, &context, RunMode::Play);
+        }
+    });
+    let weak = window.as_weak();
+    let context = ctx.clone();
+    window.global::<HomeView>().on_shaders(move || {
+        if let Some(w) = weak.upgrade() {
+            start_run(&w, &context, RunMode::Shaders);
+        }
+    });
+    let weak = window.as_weak();
+    let context = ctx.clone();
+    window.global::<HomeView>().on_build(move || {
+        if let Some(w) = weak.upgrade() {
+            start_build(&w, &context);
+        }
+    });
+    let weak = window.as_weak();
+    let context = ctx.clone();
+    window
+        .global::<HomeView>()
+        .on_retry(move || read_feed(context.clone(), weak.clone()));
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_change_game(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Shell>().set_page(Page::Setup);
+        }
+    });
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_change_proton(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Shell>().set_page(Page::Settings);
+        }
+    });
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_backups(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Shell>().set_page(Page::Profiles);
+        }
+    });
+    let weak = window.as_weak();
+    window.global::<HomeView>().on_pin(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Shell>().set_page(Page::Settings);
+        }
+    });
+    let weak = window.as_weak();
+    let context = ctx.clone();
+    crate::ui_events::subscribe(move |event| match event {
+        Event::FeedChanged => read_feed(context.clone(), weak.clone()),
+        Event::LauncherUpdateAvailable { tag } => {
+            if let Some(w) = weak.upgrade() {
+                w.global::<Shell>().set_launcher_update(tag.clone().into());
+                update(&w, &context);
+            }
+        }
+        Event::Finished { job, .. } if context.jobs.running().iter().all(|(id, _)| id != job) => {
+            if let Some(w) = weak.upgrade() {
+                update(&w, &context);
+            }
+        }
+        _ => {}
+    });
+    if ctx.prefs.borrow().check_on_start {
+        let p = ctx.prefs.borrow().clone();
+        let _ = ctx.jobs.spawn(
+            JobKind::Fetch,
+            ctx.sink.clone(),
+            flows::fetch_job(ctx.paths.clone(), p.upstream),
+        );
+    }
+    read_feed(ctx.clone(), window.as_weak());
+}
+
+pub fn relative_time(unix: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let seconds = now.saturating_sub(unix).max(0);
+    if seconds < 60 {
+        "just now".into()
+    } else if seconds < 3600 {
+        format!("{} minutes ago", seconds / 60)
+    } else if seconds < 86_400 {
+        format!(
+            "{} hour{} ago",
+            seconds / 3600,
+            if seconds / 3600 == 1 { "" } else { "s" }
+        )
+    } else if seconds < 2_592_000 {
+        format!("{} days ago", seconds / 86_400)
+    } else {
+        format!("{} months ago", seconds / 2_592_000)
+    }
 }

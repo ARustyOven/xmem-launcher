@@ -1,12 +1,99 @@
-// Home: Play, Prepare shaders, status rows, the commit feed with Update, the launcher-update banner.
-// Owned by wave task 2B. Keep `HomeView` and `HomePage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+// Home screen for Play, profile status and the upstream commit feed.
+import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable } from "widgets.slint";
+import { Page } from "shell.slint";
+import { Shell } from "shell.slint";
+
+export struct FeedRow { sha: string, title: string, detail: string, installed: bool }
 
 export global HomeView {
     in property <bool> ready;
+    in property <bool> built;
+    in property <bool> building;
+    in property <bool> busy-message;
+    in property <string> build-sha;
+    in property <string> subline;
+    in property <string> game-status;
+    in property <bool> game-warning;
+    in property <string> proton-status;
+    in property <bool> proton-warning;
+    in property <string> backup-status;
+    in property <string> feed-heading;
+    in property <string> feed-note;
+    in property <string> feed-error;
+    in property <string> launcher-update;
+    in property <string> pin-note;
+    in property <[FeedRow]> feed;
+    callback play(); callback shaders(); callback build(); callback retry(); callback change-game(); callback change-proton(); callback backups(); callback pin();
 }
 
-export component HomePage inherits PagePlaceholder {
-    title: Locale.t("Home");
-    body: Locale.t("Play, the build's status and the new commits upstream will show here.");
+component StatusRow inherits HorizontalLayout {
+    in property <string> title; in property <string> detail; in property <bool> warning; in property <string> link;
+    callback clicked(); spacing: 12px; padding-top: 10px; padding-bottom: 10px;
+    Text { text: "●"; color: root.warning ? Ink.warn : Ink.ok; font-size: 16px; vertical-alignment: center; }
+    VerticalLayout { spacing: 2px; horizontal-stretch: 1; Text { text: root.title; color: Ink.text; font-weight: 600; } Body { text: root.detail; color: root.warning ? Ink.warn-text : Ink.muted; font-size: 13px; } }
+    if root.link != "": Pressable { Body { text: root.link; color: Ink.link; vertical-alignment: center; } activate => { root.clicked(); } }
 }
+component FeedEntry inherits Rectangle {
+    in property <FeedRow> data;
+    height: 62px; background: data.installed ? Ink.well : transparent;
+    HorizontalLayout { padding: 8px; spacing: 10px;
+        Text { text: data.sha; color: data.installed ? Ink.muted : Ink.link; font-size: 13px; font-family: "monospace"; vertical-alignment: top; }
+        VerticalLayout { spacing: 3px; Text { text: data.title; color: data.installed ? Ink.muted : Ink.text; font-size: 14px; wrap: word-wrap; } Body { text: data.detail; font-size: 12px; } }
+    }
+}
+
+export component HomePage inherits Rectangle {
+    background: Ink.page;
+    VerticalLayout {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        padding-left: Ink.page-inset(parent.width); padding-right: Ink.page-inset(parent.width);
+        padding-top: 30px; padding-bottom: 20px; spacing: 18px;
+        HorizontalLayout {
+            spacing: 24px;
+            VerticalLayout {
+                spacing: 7px;
+                Text { text: Locale.t("VIctory-xmem"); color: Ink.muted; font-size: 13px; font-weight: 600; }
+                Heading { text: HomeView.building ? Locale.t("Building…") : HomeView.built ? Locale.t("Ready to play") : Locale.t("Not built yet"); font-size: 42px; }
+                Body { text: HomeView.subline; color: Ink.muted; }
+                HorizontalLayout { spacing: 12px;
+                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Play"); kind: ActionKind.play; height: 58px; activate => { HomeView.play(); } }
+                    if !HomeView.built && !HomeView.building: Action { label: Locale.t("Build"); kind: ActionKind.play; height: 58px; activate => { HomeView.build(); } }
+                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; height: 58px; activate => { HomeView.shaders(); } }
+                    if HomeView.building: Pressable { height: 44px; Body { text: Locale.t("View build progress"); color: Ink.link; vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
+                    if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Ink.line; }
+                StatusRow { title: Locale.t("Game files"); detail: HomeView.game-status; warning: HomeView.game-warning; link: Locale.t("Change"); clicked => { HomeView.change-game(); } }
+                StatusRow { title: Locale.t("Proton"); detail: HomeView.proton-status; warning: HomeView.proton-warning; link: Locale.t("Change"); clicked => { HomeView.change-proton(); } }
+                StatusRow { title: Locale.t("Prefix and saves"); detail: HomeView.backup-status; warning: false; link: Locale.t("Backups"); clicked => { HomeView.backups(); } }
+                StatusRow { title: Locale.t("Shaders"); detail: Locale.t("Prepared on first Play"); warning: false; link: ""; }
+            }
+            Rectangle { width: 1px; background: Ink.line; }
+            VerticalLayout {
+                spacing: 9px; min-width: 360px;
+                Rectangle {
+                    background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                    VerticalLayout {
+                        padding: 16px; spacing: 7px;
+                        HorizontalLayout { Text { text: HomeView.feed-heading; color: Ink.text; font-size: 21px; font-weight: 700; } Rectangle { horizontal-stretch: 1; } }
+                        Body { text: HomeView.feed-note; }
+                        if HomeView.feed-error != "": HorizontalLayout { Body { text: HomeView.feed-error; color: Ink.muted; } Pressable { Body { text: Locale.t("Retry"); color: Ink.link; } activate => { HomeView.retry(); } } }
+                        Flickable { height: 300px; VerticalLayout { for row in HomeView.feed: FeedEntry { data: row; } } }
+                        HorizontalLayout { spacing: 10px;
+                            Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.pin-note) : Locale.t("Update"); kind: ActionKind.secondary; activate => { HomeView.build(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Pressable { Body { text: Locale.t("Pin a commit…"); color: Ink.link; vertical-alignment: center; } activate => { HomeView.pin(); } }
+                        }
+                    }
+                }
+            }
+        }
+        if HomeView.launcher-update != "": Rectangle { background: Ink.selected; border-radius: 8px; HorizontalLayout {
+            padding: 12px; spacing: 12px;
+            Body { text: HomeView.launcher-update; color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
+            Action { label: Locale.t("View changelog"); kind: ActionKind.secondary; }
+            Action { label: Locale.t("Update launcher"); kind: ActionKind.secondary; }
+        } }
+    }
+}
+

@@ -1,12 +1,58 @@
-// The progress page for a build, shader preparation or a game start: steps, overall progress, output, Stop.
-// Owned by wave task 2B. Keep `LaunchView` and `LaunchPage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder } from "widgets.slint";
-
+// Build, shader and play progress.
+import { Ink, Locale, Action, ActionKind, Heading, Body } from "widgets.slint";
+import { Page, Shell } from "shell.slint";
+export struct ProgressStep { label: string, state: int, done: int, total: int, note: string }
 export global LaunchView {
     in property <bool> ready;
+    in property <string> title;
+    in property <string> subline;
+    in property <string> error;
+    in property <string> output;
+    in property <float> progress;
+    in property <bool> running;
+    in property <bool> failed;
+    in property <[ProgressStep]> steps;
+    callback stop(); callback back-home();
 }
-
-export component LaunchPage inherits PagePlaceholder {
-    title: Locale.t("Working");
-    body: Locale.t("Build and launch progress will show here.");
+component StepRow inherits Rectangle {
+    in property <ProgressStep> data;
+    height: data.state == 1 ? 64px : 44px;
+    background: data.state == 1 ? Ink.selected : transparent;
+    VerticalLayout { padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px; spacing: 5px;
+        HorizontalLayout { spacing: 10px;
+            Text { text: data.state == 2 ? "✓" : data.state == 1 ? "◌" : "○"; color: data.state == 2 ? Ink.ok : data.state == 1 ? Ink.warn : Ink.disabled; }
+            Text { text: data.label; color: data.state == 0 ? Ink.muted : Ink.text; horizontal-stretch: 1; font-weight: data.state == 1 ? 600 : 400; }
+            Text { text: data.total > 0 ? Locale.fill(Locale.fill(Locale.t("{done} / {total}"), "done", "" + data.done), "total", "" + data.total) : data.note; color: Ink.muted; font-size: 12px; }
+        }
+        if data.state == 1 && data.total > 0: Rectangle { height: 4px; background: Ink.well; Rectangle { width: parent.width * min(1.0, data.done / data.total); height: parent.height; background: Ink.warn; } }
+    }
+}
+export component LaunchPage inherits Rectangle {
+    background: Ink.page;
+    VerticalLayout {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        padding-left: Ink.page-inset(parent.width); padding-right: Ink.page-inset(parent.width); padding-top: 28px; padding-bottom: 24px; spacing: 16px;
+        HorizontalLayout { spacing: 20px;
+            VerticalLayout { spacing: 5px; horizontal-stretch: 1;
+                Heading { text: LaunchView.title; font-size: 38px; }
+                Body { text: LaunchView.subline; }
+                if LaunchView.error != "": Body { text: LaunchView.error; color: Ink.warn-text; }
+            }
+            if LaunchView.running: Action { label: Locale.t("Stop"); kind: ActionKind.danger; activate => { LaunchView.stop(); } }
+            if !LaunchView.running: Action { label: Locale.t("Back to Home"); kind: ActionKind.secondary; activate => { LaunchView.back-home(); } }
+        }
+        Rectangle { height: 8px; border-radius: 4px; background: Ink.well; Rectangle { width: parent.width * LaunchView.progress; height: parent.height; background: Ink.spectrum; border-radius: 4px; } }
+        HorizontalLayout { spacing: 20px; vertical-stretch: 1;
+            Rectangle { width: 340px; background: Ink.raised; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                Flickable { content-height: parent.height; VerticalLayout { for step in LaunchView.steps: StepRow { data: step; } } }
+            }
+            Rectangle { horizontal-stretch: 1; background: Ink.well; border-color: Ink.line; border-width: 1px; border-radius: 10px;
+                VerticalLayout { spacing: 0px;
+                    HorizontalLayout { padding-left: 16px; padding-right: 16px; padding-top: 12px; padding-bottom: 12px; Text { text: Locale.t("Output"); color: Ink.text; font-size: 14px; font-weight: 600; } }
+                    Rectangle { height: 1px; background: Ink.line; }
+                    Flickable { vertical-stretch: 1; content-height: parent.height; Text { text: LaunchView.output; color: Ink.muted; font-size: 12px; font-family: "monospace"; wrap: word-wrap; } }
+                }
+            }
+        }
+    }
 }
