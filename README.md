@@ -58,8 +58,7 @@ describes the shared UI components, and [AGENTS.md](AGENTS.md) has the rules for
 
 ## Credits
 
-Modelled on [Longshot Launcher](https://git.magicbean.dev/MagicBeanDev/LongshotLauncher) (GPL-3.0-or-later). Files
-ported from it say so.
+Heavy inspiration from [Longshot Launcher](https://git.magicbean.dev/MagicBeanDev/LongshotLauncher) (GPL-3.0-or-later).
 
 ## Licence
 
