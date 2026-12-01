@@ -399,6 +399,71 @@ export component RadioRow inherits Pressable {
     activate => { root.selected(); }
 }
 
+// A checkbox on its own, for grids of choices; `label` is what a screen reader says.
+export component Checkbox inherits Pressable {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    width: 36px; height: 36px;
+    feedback-radius: 8px;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: Locale.t(root.label);
+    Rectangle {
+        x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 5px;
+        border-width: root.checked && root.enabled ? 0px : 2px;
+        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : root.enabled ? Ink.muted : Ink.line;
+        background: root.checked && root.enabled ? Ink.accent : transparent;
+        animate background { duration: 160ms; }
+        if root.checked: Glyph {
+            name: "check"; colour: root.enabled ? Ink.on-accent : Ink.disabled;
+            width: 15px; height: 15px; x: 2.5px; y: 2.5px; stroke-width: 3px;
+        }
+    }
+    activate => { root.toggled(!root.checked); }
+}
+
+// A full-width row with a checkbox, the same shape as RadioRow; the box fills and the tick draws in when checked.
+export component CheckRow inherits Pressable {
+    in property <bool> checked;
+    in property <string> title;
+    in property <string> detail;
+    callback toggled(bool);
+    min-height: 52px;
+    feedback-radius: Ink.card-radius;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: Locale.t(root.title);
+    Rectangle {
+        background: root.checked ? Ink.selected : transparent;
+        animate background { duration: 160ms; }
+        border-radius: Ink.card-radius;
+        border-width: (Ink.focus-visible && root.has-focus) ? 2px : 0px;
+        border-color: Ink.focus;
+        HorizontalLayout {
+            padding-left: 18px; padding-right: 18px; padding-top: 14px; padding-bottom: 14px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+                Rectangle {
+                    width: 18px; height: 18px; border-radius: 4px;
+                    border-width: root.checked ? 0px : 2px; border-color: Ink.line;
+                    background: root.checked ? Ink.accent : transparent;
+                    animate background { duration: 160ms; }
+                    if root.checked: Glyph { name: "check"; colour: Ink.on-accent; width: 14px; height: 14px; x: 2px; y: 2px; stroke-width: 3px; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 3px; alignment: center;
+                Text { text: Locale.t(root.title); color: Ink.text; font-size: 15px; font-weight: 600; }
+                if root.detail != "": Text { text: Locale.t(root.detail); color: Ink.muted; font-size: 14px; wrap: word-wrap; }
+            }
+        }
+    }
+    activate => { root.toggled(!root.checked); }
+}
+
 // 14 px link-coloured action.
 export component TextLink inherits Pressable {
     in property <string> label;

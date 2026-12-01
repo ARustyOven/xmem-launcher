@@ -2,6 +2,7 @@
 import { Ink, Locale, Pressable, Heading, Body, Action, ActionKind, TextLink, Card, CardRow, Toggle, TextField, NumberField, Select, RadioRow, Pill, PillVariant, IconButton, Kicker } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 import { StoragePanel } from "storage.slint";
+import { ShortcutsView } from "shortcuts.slint";
 
 export struct SettingRow {
     key: string, label: string, help: string, value: string, kind: string,
@@ -10,7 +11,6 @@ export struct SettingRow {
     custom: bool, text: string,
 }
 export struct ProtonRow { path: string, label: string, detail: string }
-export struct SteamRow { id: string, name: string, added: bool }
 
 export global SettingsView {
     in-out property <string> profile-name;
@@ -39,9 +39,8 @@ export global SettingsView {
     in-out property <bool> nightly;
     in-out property <bool> check-on-start;
     in-out property <bool> close-on-play;
-    in-out property <[SteamRow]> steam-rows: [];
+    in-out property <bool> steam-added;
     in-out property <bool> desktop-available: false;
-    in-out property <bool> desktop-installed: false;
     in-out property <bool> rollback-available: false;
     in-out property <string> launcher-tag;
     in-out property <string> launcher-version;
@@ -65,7 +64,7 @@ export global SettingsView {
     callback include-fsr4-changed(bool);
     callback channel-change(bool);
     callback language-change(string);
-    callback check-updates(); callback update-launcher(); callback rollback-launcher(); callback toggle-steam(string); callback toggle-desktop(); callback show-changelog(); callback close-changelog(); callback check-on-start-change(bool); callback close-on-play-change(bool);
+    callback check-updates(); callback update-launcher(); callback rollback-launcher(); callback toggle-steam(); callback show-changelog(); callback close-changelog(); callback check-on-start-change(bool); callback close-on-play-change(bool);
 }
 
 component NavItem inherits Pressable {
@@ -279,16 +278,18 @@ export component SettingsPage inherits Rectangle {
                 Card {
                     horizontal-stretch: 1; vertical-stretch: 0;
                     VerticalLayout {
-                        for row[index] in SettingsView.steam-rows: CardRow {
+                        CardRow {
                             vertical-stretch: 0;
-                            title: row.name; help: row.added ? "In Steam" : "Not in Steam"; divider: true;
-                            Action { icon: "gamepad"; width: 180px; label: row.added ? "Remove from Steam" : "Add to Steam"; kind: ActionKind.secondary; activate => { SettingsView.toggle-steam(row.id); } }
+                            title: "Steam";
+                            help: SettingsView.steam-added ? "xmem Launcher has a tile in Steam." : "A tile in your Steam library that opens xmem Launcher.";
+                            divider: true;
+                            Action { icon: "gamepad"; min-width: 220px; label: SettingsView.steam-added ? "Remove from Steam" : "Add to Steam"; kind: ActionKind.secondary; enabled: SettingsView.desktop-available; activate => { SettingsView.toggle-steam(); } }
                         }
                         CardRow {
-                            title: "Applications menu";
-                            help: SettingsView.desktop-available ? (SettingsView.desktop-installed ? "Installed" : "Not installed") : "Applications menu integration applies to the AppImage build only.";
+                            title: "Shortcuts";
+                            help: SettingsView.desktop-available ? "Applications menu and desktop shortcuts to the launcher, or straight to the game." : "Shortcuts apply to the AppImage build only.";
                             divider: false;
-                            Action { width: 280px; label: SettingsView.desktop-installed ? "Remove applications menu entry" : "Install applications menu entry"; kind: ActionKind.secondary; enabled: SettingsView.desktop-available; activate => { SettingsView.toggle-desktop(); } }
+                            Action { icon: "external"; min-width: 220px; label: "Create shortcuts…"; kind: ActionKind.secondary; enabled: SettingsView.desktop-available; activate => { ShortcutsView.open(); } }
                         }
                     }
                 }

@@ -2,7 +2,7 @@
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
-use launcher_ui::{AppWindow, Locale, ProtonRow, SettingRow, SettingsView, SteamRow};
+use launcher_ui::{AppWindow, Locale, ProtonRow, SettingRow, SettingsView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::AppContext;
@@ -231,21 +231,10 @@ fn save_curated(ctx: &AppContext, key: &str, value: &str) -> Result<()> {
     ctx.profiles().save(&profile)
 }
 
-fn refresh_steam(window: &AppWindow, ctx: &AppContext) {
-    let rows = ctx
-        .profiles()
-        .list()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|profile| SteamRow {
-            id: profile.id.as_str().into(),
-            name: profile.name.into(),
-            added: crate::steam::is_added(&profile.id).unwrap_or(false),
-        })
-        .collect::<Vec<_>>();
+fn refresh_steam(window: &AppWindow) {
     window
         .global::<SettingsView>()
-        .set_steam_rows(ModelRc::new(VecModel::from(rows)));
+        .set_steam_added(crate::steam::is_added().unwrap_or(false));
 }
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
@@ -651,63 +640,23 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         pref_ctx.prefs.borrow_mut().close_on_play = enabled;
         let _ = pref_ctx.save_prefs();
     });
-    let steam_ctx = ctx.clone();
     let steam_weak = window.as_weak();
-    view.on_toggle_steam(move |id| {
-        let Some(id) = crate::profiles::ProfileId::parse(&id) else {
-            return;
-        };
-        let result = if crate::steam::is_added(&id).unwrap_or(false) {
-            crate::steam::remove(&id)
+    view.on_toggle_steam(move || {
+        let result = if crate::steam::is_added().unwrap_or(false) {
+            crate::steam::remove()
         } else {
-            crate::steam::add(&id)
+            crate::steam::add()
         };
         if let Some(w) = steam_weak.upgrade() {
             w.global::<SettingsView>().set_message(
                 result
                     .map_or_else(
                         |e| crate::i18n::t(&e.to_string()),
-                        |_| crate::i18n::t("Restart Steam to see the tile."),
+                        |_| crate::i18n::t("Restart Steam to see the change."),
                     )
                     .into(),
             );
-            refresh_steam(&w, &steam_ctx);
-        }
-    });
-    let desktop_ctx = ctx.clone();
-    let desktop_weak = window.as_weak();
-    view.on_toggle_desktop(move || {
-        let Some(window) = desktop_weak.upgrade() else {
-            return;
-        };
-        let was_installed = window.global::<SettingsView>().get_desktop_installed();
-        let result = if was_installed {
-            crate::desktop::uninstall_entry(&desktop_ctx.paths)
-        } else {
-            std::env::var_os("APPIMAGE")
-                .map(std::path::PathBuf::from)
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "Applications menu integration requires running from an AppImage."
-                    )
-                })
-                .and_then(|path| crate::desktop::install(&desktop_ctx.paths, &path))
-        };
-        {
-            window.global::<SettingsView>().set_message(
-                result
-                    .as_ref()
-                    .map_or_else(
-                        |e| crate::i18n::t(&e.to_string()),
-                        |_| crate::i18n::t("Applications menu entry updated."),
-                    )
-                    .into(),
-            );
-            if result.is_ok() {
-                window
-                    .global::<SettingsView>()
-                    .set_desktop_installed(!was_installed);
-            }
+            refresh_steam(&w);
         }
     });
     crate::ui_events::subscribe({
@@ -791,17 +740,13 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_launcher_version(env!("CARGO_PKG_VERSION").into());
     let appimage = crate::update::files::running();
     view.set_desktop_available(appimage.is_some());
-    view.set_desktop_installed(
-        crate::paths::xdg_data_home(&|name| std::env::var_os(name))
-            .is_some_and(|data| data.join("applications/xmem-launcher.desktop").is_file()),
-    );
     view.set_rollback_available(
         appimage
             .as_deref()
             .and_then(crate::update::files::rollback_image)
             .is_some(),
     );
-    refresh_steam(window, ctx);
+    refresh_steam(window);
     let proton_label =
         crate::proton::latest_ge_detail(crate::proton::newest_ge_here(&ctx.paths).as_ref());
     view.set_proton_status(proton_label.into());

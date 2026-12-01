@@ -1,0 +1,114 @@
+// "Shortcuts" (Settings → Steam and desktop): a grid of what to open (the launcher, or the game with the active profile) by where (the
+// applications menu, the desktop). The game row waits for the first build.
+import { Ink, Locale, Action, ActionKind, Heading, Body, Checkbox } from "widgets.slint";
+
+export global ShortcutsView {
+    in-out property <bool> visible;
+    in-out property <bool> launcher-menu: true;
+    in-out property <bool> launcher-desktop: false;
+    in-out property <bool> game-menu: false;
+    in-out property <bool> game-desktop: false;
+    // Something is built, so `--play` can start the game.
+    in property <bool> game-available;
+    in property <string> profile-name;
+    // What the shortcuts start (the latest link, or the installed copy).
+    in property <string> target;
+    // There is a desktop folder to put shortcuts in.
+    in property <bool> has-desktop: true;
+    in-out property <string> error;
+    callback open();
+    callback confirm();
+    callback dismiss();
+}
+
+component ChoiceLabel inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> dim;
+    alignment: center; spacing: 3px;
+    Text { text: root.title; color: root.dim ? Ink.disabled : Ink.text; font-size: 15px; font-weight: 600; }
+    Text { text: root.detail; color: root.dim ? Ink.disabled : Ink.muted; font-size: 13px; wrap: word-wrap; }
+}
+
+component ColumnLabel inherits Text {
+    color: Ink.muted; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: bottom;
+}
+
+export component ShortcutsDialog inherits Rectangle {
+    background: #00000099;
+    // Clicks outside the card do nothing: the choice is made with the buttons.
+    TouchArea { }
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: 560px; height: card.preferred-height;
+        border-radius: 12px; background: Ink.raised; border-width: 1px; border-color: Ink.line;
+        drop-shadow-blur: 24px; drop-shadow-color: #00000080;
+        card := VerticalLayout {
+            padding: 24px; spacing: 18px;
+            VerticalLayout { spacing: 6px;
+                Heading { text: Locale.t("Shortcuts"); font-size: 22px; }
+                Body { text: Locale.t("Open xmem Launcher, or go straight into the game, without finding the AppImage. Shortcuts keep working after updates; untick one to remove it."); wrap: word-wrap; }
+            }
+            Rectangle {
+                border-radius: 10px; background: Ink.well; border-width: 1px; border-color: Ink.line;
+                GridLayout {
+                    padding-left: 18px; padding-right: 8px; padding-top: 12px; padding-bottom: 12px;
+                    spacing-horizontal: 8px; spacing-vertical: 10px;
+                    Row {
+                        Rectangle { }
+                        ColumnLabel { width: 120px; text: Locale.t("Applications menu"); }
+                        ColumnLabel { width: 80px; text: Locale.t("Desktop"); }
+                    }
+                    Row {
+                        ChoiceLabel { title: Locale.t("xmem Launcher"); detail: Locale.t("Builds, settings and Play."); }
+                        HorizontalLayout { alignment: center; Checkbox {
+                            checked: ShortcutsView.launcher-menu; label: "xmem Launcher in the applications menu";
+                            toggled(value) => { ShortcutsView.launcher-menu = value; }
+                        } }
+                        HorizontalLayout { alignment: center; Checkbox {
+                            enabled: ShortcutsView.has-desktop;
+                            checked: ShortcutsView.launcher-desktop; label: "xmem Launcher on the desktop";
+                            toggled(value) => { ShortcutsView.launcher-desktop = value; }
+                        } }
+                    }
+                    Row {
+                        Rectangle { colspan: 3; height: 1px; background: Ink.line; }
+                    }
+                    Row {
+                        ChoiceLabel {
+                            dim: !ShortcutsView.game-available;
+                            title: Locale.fill(Locale.t("Play {profile}"), "profile", ShortcutsView.profile-name);
+                            detail: ShortcutsView.game-available
+                                ? Locale.t("Starts the game straight away, without the launcher window.")
+                                : Locale.t("Available once the game is built.");
+                        }
+                        HorizontalLayout { alignment: center; Checkbox {
+                            enabled: ShortcutsView.game-available;
+                            checked: ShortcutsView.game-menu && ShortcutsView.game-available; label: "Play in the applications menu";
+                            toggled(value) => { ShortcutsView.game-menu = value; }
+                        } }
+                        HorizontalLayout { alignment: center; Checkbox {
+                            enabled: ShortcutsView.game-available && ShortcutsView.has-desktop;
+                            checked: ShortcutsView.game-desktop && ShortcutsView.game-available; label: "Play on the desktop";
+                            toggled(value) => { ShortcutsView.game-desktop = value; }
+                        } }
+                    }
+                }
+            }
+            if ShortcutsView.error != "": Text { text: Locale.t(ShortcutsView.error); color: Ink.warn-text; font-size: 13px; wrap: word-wrap; }
+            if !ShortcutsView.has-desktop: Text { text: Locale.t("No desktop folder was found, so only the applications menu is offered."); color: Ink.muted; font-size: 13px; wrap: word-wrap; }
+            if ShortcutsView.target != "": Text {
+                text: Locale.fill(Locale.t("Starts {path}"), "path", ShortcutsView.target);
+                color: Ink.muted; font-size: 13px; overflow: elide;
+            }
+            HorizontalLayout { spacing: 10px;
+                Rectangle { horizontal-stretch: 1; }
+                Action { label: "Cancel"; kind: ActionKind.secondary; activate => { ShortcutsView.dismiss(); } }
+                Action {
+                    icon: "check"; label: "Save"; kind: ActionKind.primary;
+                    activate => { ShortcutsView.confirm(); }
+                }
+            }
+        }
+    }
+}

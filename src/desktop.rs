@@ -3,7 +3,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     os::{fd::AsRawFd, unix::fs::PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use crate::paths::{self, Paths};
@@ -53,6 +53,17 @@ pub fn relaunch(appimage: &Path) -> Result<()> {
 }
 
 /// Opens a web address in the player's browser. Failure is logged, not shown: the page also prints the address.
+/// Shows `folder` in the file manager, creating it first (a profile that has not played yet has no saves).
+pub fn open_folder(folder: &Path) -> Result<()> {
+    fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
+    let mut child = std::process::Command::new("xdg-open")
+        .arg(folder)
+        .spawn()
+        .context("start xdg-open")?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 pub fn open_url(url: &str) {
     if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {
         eprintln!("xdg-open {url}: {error}");
@@ -93,12 +104,153 @@ fn install_at(target: &Path, appimage: &Path, applications: &Path, icons: &Path)
 }
 
 fn write_entry_files(target: &Path, applications: &Path, icons: &Path) -> Result<()> {
-    let exec = quote_desktop(target)?;
-    crate::fsx::write_atomic(&applications.join("xmem-launcher.desktop"), format!("[Desktop Entry]\nType=Application\nName=xmem Launcher\nExec={exec}\nIcon=xmem-launcher\nCategories=Game;\nTerminal=false\nStartupWMClass=xmem-launcher\n").as_bytes())?;
+    let folders = Folders {
+        applications: applications.to_path_buf(),
+        desktop: None,
+        icons: icons.to_path_buf(),
+    };
+    set_shortcut(&folders, &Opens::Launcher, Place::Menu, target, true)
+}
+
+/// What a shortcut opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opens {
+    Launcher,
+    /// The game with a profile, straight away (`--play --profile <id>`), without the launcher window.
+    Play {
+        id: String,
+        name: String,
+    },
+}
+
+/// Where a shortcut goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Menu,
+    Desktop,
+}
+
+/// The folders shortcuts are written to.
+pub struct Folders {
+    pub applications: PathBuf,
+    /// `xdg-user-dir DESKTOP`, when there is such a folder (not the home folder itself).
+    pub desktop: Option<PathBuf>,
+    pub icons: PathBuf,
+}
+
+impl Folders {
+    pub fn discover() -> Result<Self> {
+        let data_home = paths::xdg_data_home(&|name| std::env::var_os(name))
+            .context("XDG data home is unavailable")?;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let desktop = std::process::Command::new("xdg-user-dir")
+            .arg("DESKTOP")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+            .or_else(|| home.as_ref().map(|home| home.join("Desktop")))
+            .filter(|dir| dir.is_dir() && Some(dir) != home.as_ref());
+        Ok(Self {
+            applications: data_home.join("applications"),
+            desktop,
+            icons: data_home.join("icons"),
+        })
+    }
+
+    fn dir(&self, place: Place) -> Option<&Path> {
+        match place {
+            Place::Menu => Some(&self.applications),
+            Place::Desktop => self.desktop.as_deref(),
+        }
+    }
+}
+
+impl Opens {
+    fn file_name(&self) -> String {
+        match self {
+            Opens::Launcher => "xmem-launcher.desktop".into(),
+            Opens::Play { id, .. } => format!("xmem-play-{id}.desktop"),
+        }
+    }
+
+    /// The shortcut's name in menus and on the desktop.
+    pub fn name(&self) -> String {
+        match self {
+            Opens::Launcher => "xmem Launcher".into(),
+            Opens::Play { name, .. } => format!("VIctory-xmem ({name})"),
+        }
+    }
+
+    fn entry(&self, exe: &Path) -> Result<String> {
+        let exec = quote_desktop(exe)?;
+        // A profile name is the player's text: one line, no control characters.
+        let name: String = self
+            .name()
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        Ok(match self {
+            Opens::Launcher => format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nComment=Builds and plays VIctory-xmem.\nExec={exec}\nIcon=xmem-launcher\nCategories=Game;\nTerminal=false\nStartupWMClass=xmem-launcher\n"
+            ),
+            Opens::Play { id, .. } => {
+                anyhow::ensure!(
+                    id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                    "profile id {id} cannot go in a shortcut"
+                );
+                format!(
+                    "[Desktop Entry]\nType=Application\nName={name}\nComment=Plays VIctory-xmem with this profile, without the launcher window.\nExec={exec} --play --profile {id}\nIcon=xmem-launcher\nCategories=Game;\nTerminal=false\n"
+                )
+            }
+        })
+    }
+}
+
+/// Whether the shortcut is there.
+pub fn shortcut_exists(folders: &Folders, opens: &Opens, place: Place) -> bool {
+    folders
+        .dir(place)
+        .is_some_and(|dir| dir.join(opens.file_name()).is_file())
+}
+
+/// Writes the shortcut to start `exe` (`wanted`), or removes it. A desktop shortcut is made executable and, for
+/// GNOME, trusted, or the desktop will not start it.
+pub fn set_shortcut(
+    folders: &Folders,
+    opens: &Opens,
+    place: Place,
+    exe: &Path,
+    wanted: bool,
+) -> Result<()> {
+    let dir = folders
+        .dir(place)
+        .context("No desktop folder was found for a desktop shortcut.")?;
+    let path = dir.join(opens.file_name());
+    if !wanted {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
+    }
+    crate::fsx::write_atomic(&path, opens.entry(exe)?.as_bytes())?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
     crate::fsx::write_atomic(
-        &icons.join("hicolor/scalable/apps/xmem-launcher.svg"),
+        &folders
+            .icons
+            .join("hicolor/scalable/apps/xmem-launcher.svg"),
         include_str!("../assets/icon.svg").as_bytes(),
-    )
+    )?;
+    if place == Place::Desktop {
+        let _ = std::process::Command::new("gio")
+            .args(["set", "-t", "string"])
+            .arg(&path)
+            .args(["metadata::trusted", "true"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    Ok(())
 }
 
 fn quote_desktop(path: &Path) -> Result<String> {
@@ -136,27 +288,6 @@ pub fn make_portable(appimage: &Path) -> Result<()> {
         .write(true)
         .open(root.join(".portable"))?
         .sync_all()?;
-    Ok(())
-}
-
-pub fn uninstall_entry(_paths: &Paths) -> Result<()> {
-    if let Some(data) = paths::xdg_data_home(&|name| std::env::var_os(name)) {
-        uninstall_at(&data.join("applications"), &data.join("icons"))?;
-    }
-    Ok(())
-}
-
-fn uninstall_at(applications: &Path, icons: &Path) -> Result<()> {
-    for path in [
-        applications.join("xmem-launcher.desktop"),
-        icons.join("hicolor/scalable/apps/xmem-launcher.svg"),
-    ] {
-        match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
     Ok(())
 }
 
@@ -225,13 +356,60 @@ mod tests {
         assert!(portable.join("XmemLauncher/.portable").is_file());
         assert!(portable.join("XmemLauncher/data").is_dir());
         assert!(portable.join("XmemLauncher/cache").is_dir());
-        uninstall_at(&apps, &icons).unwrap();
-        assert!(!apps.join("xmem-launcher.desktop").exists());
-        assert!(
-            !icons
-                .join("hicolor/scalable/apps/xmem-launcher.svg")
-                .exists()
+    }
+
+    #[test]
+    fn shortcuts_for_the_launcher_and_the_game_go_and_come_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            applications: tmp.path().join("applications"),
+            desktop: Some(tmp.path().join("Desktop")),
+            icons: tmp.path().join("icons"),
+        };
+        fs::create_dir_all(tmp.path().join("Desktop")).unwrap();
+        let exe = tmp.path().join("Games/xmem-launcher-latest.AppImage");
+        let play = Opens::Play {
+            id: "p-3de33b91".into(),
+            name: "Profile\n2".into(),
+        };
+        for place in [Place::Menu, Place::Desktop] {
+            assert!(!shortcut_exists(&folders, &play, place));
+            set_shortcut(&folders, &play, place, &exe, true).unwrap();
+            assert!(shortcut_exists(&folders, &play, place));
+        }
+        let entry =
+            fs::read_to_string(tmp.path().join("Desktop/xmem-play-p-3de33b91.desktop")).unwrap();
+        assert!(entry.contains("Name=VIctory-xmem (Profile 2)\n"), "{entry}");
+        assert!(entry.contains(&format!(
+            "Exec=\"{}\" --play --profile p-3de33b91\n",
+            exe.display()
+        )));
+        assert_eq!(
+            fs::metadata(tmp.path().join("Desktop/xmem-play-p-3de33b91.desktop"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
         );
-        uninstall_at(&apps, &icons).unwrap();
+        set_shortcut(&folders, &Opens::Launcher, Place::Desktop, &exe, true).unwrap();
+        let launcher =
+            fs::read_to_string(tmp.path().join("Desktop/xmem-launcher.desktop")).unwrap();
+        assert!(launcher.contains("Name=xmem Launcher\n") && !launcher.contains("--play"));
+        set_shortcut(&folders, &play, Place::Desktop, &exe, false).unwrap();
+        set_shortcut(&folders, &play, Place::Desktop, &exe, false).unwrap();
+        assert!(!shortcut_exists(&folders, &play, Place::Desktop));
+        assert!(shortcut_exists(&folders, &play, Place::Menu));
+
+        let no_desktop = Folders {
+            desktop: None,
+            ..folders
+        };
+        assert!(set_shortcut(&no_desktop, &Opens::Launcher, Place::Desktop, &exe, true).is_err());
+        let odd = Opens::Play {
+            id: "../x".into(),
+            name: "x".into(),
+        };
+        assert!(set_shortcut(&no_desktop, &odd, Place::Menu, &exe, true).is_err());
     }
 }

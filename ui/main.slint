@@ -9,9 +9,10 @@ import { ProfilesView, ProfilesPage, ProfileChip } from "profiles.slint";
 import { LogsView, LogsPage } from "logs.slint";
 import { StorageView } from "storage.slint";
 import { GalleryPage } from "gallery.slint";
+import { ShortcutsView, ShortcutsDialog } from "shortcuts.slint";
 
 // Every global Rust sets must be exported from here.
-export { Ink, Locale, Page, Shell, HomeView, LaunchView, SetupView, SettingsView, ProfilesView, LogsView, StorageView }
+export { Ink, Locale, Page, Shell, HomeView, LaunchView, SetupView, SettingsView, ProfilesView, LogsView, StorageView, ShortcutsView }
 
 component Tab inherits Pressable {
     in property <string> label;
@@ -168,5 +169,6 @@ export component AppWindow inherits Window {
         if Shell.page == Page.gallery: GalleryPage { vertical-stretch: 1; opacity: 0; init => { self.opacity = 1; } animate opacity { duration: 180ms; easing: ease-out; } }
         ControllerHint { }
       }
+      if ShortcutsView.visible: ShortcutsDialog { x: 0px; y: 0px; width: parent.width; height: parent.height; }
     }
 }

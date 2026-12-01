@@ -11,7 +11,8 @@ GE-Proton, and plays. It ships as a single AppImage.
   launcher writes `run.conf` for you.
 - **GE-Proton.** Downloads the latest GE-Proton (11-15 or newer has the wineserver fixes VIctory needs) or uses one
   you already have.
-- **Steam and desktop.** Add a profile to Steam as a non-Steam game, or add the launcher to your applications menu.
+- **Steam and desktop.** Add the launcher to Steam as a non-Steam game. Create applications-menu and desktop
+  shortcuts to the launcher, or to play a profile straight away (Settings → Steam and desktop).
 - **Also:** controller navigation, build and game logs you can save as a zip, storage clean-up, and English,
   Spanish and Brazilian Portuguese.
 - **Updates itself** from this repository's releases, on the stable or nightly channel.
@@ -27,8 +28,8 @@ On first launch, choose:
   Data lives in `~/.local/share/xmem-launcher/` and caches in `~/.cache/xmem-launcher/`. Both follow
   `XDG_DATA_HOME` and `XDG_CACHE_HOME`.
 - **Run portable:** keeps everything in an `XmemLauncher/` folder beside the AppImage. Updates are saved beside it
-  under their own version's name, and `xmem-launcher-latest.AppImage` always links to the one in use; Steam tiles
-  start that link. The version you updated from stays for Settings → Updates → Roll back.
+  under their own version's name, and `xmem-launcher-latest.AppImage` always links to the one in use; the Steam
+  tile and shortcuts start that link. The version you updated from stays for Settings → Updates → Roll back.
 
 The first build needs the Arch-family build tools the setup step lists (Mesa and vkd3d-proton are built from
 source). Arch and its derivatives are the supported hosts for now.

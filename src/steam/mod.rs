@@ -1,4 +1,5 @@
-//! Add one non-Steam tile per profile to every local Steam account.
+//! Add one non-Steam "xmem Launcher" tile, which opens the launcher, to every local Steam account. The tile starts
+//! the latest link (`update::files`), so updates never leave it behind.
 //!
 //! The binary VDF reader/writer is ported in shape from Longshot Launcher's
 //! `src/game/steam/vdf.rs` and `src/game/steam/library.rs` (GPL-3.0-or-later).
@@ -9,32 +10,27 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 
-use crate::paths::{self, Paths};
-use crate::profiles::{Profile, ProfileId, ProfileStore};
-
 const BACKUP: &str = "shortcuts.vdf.bak-xmem";
 
-/// Whether the profile already has a tile in any discovered Steam account.
-pub fn is_added(profile: &ProfileId) -> Result<bool> {
-    let paths = resolve_paths()?;
-    let profile = ProfileStore { paths: &paths }.load(profile)?;
-    is_added_in(&SteamRoots::discover()?.0, &profile.id)
+/// Whether any discovered Steam account has the launcher's tile.
+pub fn is_added() -> Result<bool> {
+    is_added_in(&SteamRoots::discover()?.0)
 }
 
-/// Add or update the profile tile for every Steam user. Steam reads these files at startup.
-pub fn add(profile: &ProfileId) -> Result<()> {
-    let paths = resolve_paths()?;
-    let profile = ProfileStore { paths: &paths }.load(profile)?;
+/// Add or update the launcher's tile for every Steam user. Steam reads these files at startup.
+pub fn add() -> Result<()> {
     // The latest link when there is one, so updates and rollbacks never leave the tile behind.
     let exe = appimage_path(
         crate::update::files::running().map(|p| crate::update::files::launch_path(&p)),
     )?;
-    let found = add_in(&SteamRoots::discover()?.0, &profile, &exe)?;
+    let found = add_in(&SteamRoots::discover()?.0, &exe)?;
     ensure!(found, "No Steam userdata folders were found.");
-    if steam_running_for_uid(unsafe { libc::geteuid() }) {
-        eprintln!("Steam shortcut added. Close and restart Steam for it to appear.");
-    }
     Ok(())
+}
+
+/// Remove the launcher's tile from every Steam account.
+pub fn remove() -> Result<()> {
+    remove_in(&SteamRoots::discover()?.0)
 }
 
 /// At start-up: our tiles that start a release-named AppImage or a missing one beside `launch` start `launch`
@@ -54,21 +50,6 @@ fn follow_in(roots: &[PathBuf], launch: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Remove the profile tile from every Steam account.
-pub fn remove(profile: &ProfileId) -> Result<()> {
-    let paths = resolve_paths()?;
-    let profile = ProfileStore { paths: &paths }.load(profile)?;
-    remove_in(&SteamRoots::discover()?.0, &profile.id)?;
-    if steam_running_for_uid(unsafe { libc::geteuid() }) {
-        eprintln!("Steam shortcut removed. Close and restart Steam for the change to appear.");
-    }
-    Ok(())
-}
-
-fn resolve_paths() -> Result<Paths> {
-    paths::resolve(&|name| std::env::var_os(name))
 }
 
 #[derive(Clone, Debug)]
@@ -120,10 +101,10 @@ fn account_files(root: &Path) -> Vec<PathBuf> {
     users
 }
 
-fn is_added_in(roots: &[PathBuf], id: &ProfileId) -> Result<bool> {
+fn is_added_in(roots: &[PathBuf]) -> Result<bool> {
     for root in roots {
         for path in account_files(root) {
-            if vdf::read(&path)?.is_some_and(|file| file.contains(id)) {
+            if vdf::read(&path)?.is_some_and(|file| file.contains_launcher()) {
                 return Ok(true);
             }
         }
@@ -131,24 +112,24 @@ fn is_added_in(roots: &[PathBuf], id: &ProfileId) -> Result<bool> {
     Ok(false)
 }
 
-fn add_in(roots: &[PathBuf], profile: &Profile, appimage: &Path) -> Result<bool> {
+fn add_in(roots: &[PathBuf], appimage: &Path) -> Result<bool> {
     let mut found = false;
     for root in roots {
         for path in account_files(root) {
             found = true;
             let mut file = vdf::read(&path)?.unwrap_or_default();
-            file.upsert(profile, appimage)?;
+            file.upsert_launcher(appimage)?;
             file.write(&path)?;
         }
     }
     Ok(found)
 }
 
-fn remove_in(roots: &[PathBuf], id: &ProfileId) -> Result<()> {
+fn remove_in(roots: &[PathBuf]) -> Result<()> {
     for root in roots {
         for path in account_files(root) {
             if let Some(mut file) = vdf::read(&path)?
-                && file.remove(id)
+                && file.remove_launcher()
             {
                 file.write(&path)?;
             }
@@ -178,30 +159,6 @@ fn app_id(exe: &str, name: &str) -> u32 {
     }
     !crc | 0x8000_0000
 }
-
-fn steam_running_for_uid(uid: u32) -> bool {
-    let Ok(entries) = fs::read_dir("/proc") else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        let name = entry.file_name();
-        if !name.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-        let base = entry.path();
-        let Ok(metadata) = fs::metadata(&base) else {
-            return false;
-        };
-        if metadata.uid() != uid {
-            return false;
-        }
-        fs::read(base.join("comm"))
-            .ok()
-            .is_some_and(|comm| comm.trim_ascii() == b"steam")
-    })
-}
-
-use std::os::unix::fs::MetadataExt;
 
 #[cfg(test)]
 mod tests {
@@ -248,24 +205,71 @@ mod tests {
             )
             .unwrap();
         }
-        let image = temp.path().join("xmem.AppImage");
+        let image = temp.path().join("xmem-launcher.AppImage");
         fs::write(&image, b"appimage").unwrap();
-        let profile = Profile::new(ProfileId::default_id(), "Player 1");
-        assert!(!is_added_in(std::slice::from_ref(&root), &profile.id).unwrap());
-        assert!(add_in(std::slice::from_ref(&root), &profile, &image).unwrap());
-        assert!(add_in(std::slice::from_ref(&root), &profile, &image).unwrap());
-        assert!(is_added_in(std::slice::from_ref(&root), &profile.id).unwrap());
+        let roots = std::slice::from_ref(&root);
+        assert!(!is_added_in(roots).unwrap());
+        assert!(add_in(roots, &image).unwrap());
+        assert!(add_in(roots, &image).unwrap());
+        assert!(is_added_in(roots).unwrap());
         for id in ["1", "2"] {
             let path = root.join(format!("userdata/{id}/config/shortcuts.vdf"));
-            assert!(vdf::read(&path).unwrap().unwrap().contains(&profile.id));
-            let backup = path.with_file_name(BACKUP);
-            assert!(backup.is_file());
-            let original = fs::read(&backup).unwrap();
-            assert_eq!(fs::read(backup).unwrap(), original);
+            let file = vdf::read(&path).unwrap().unwrap();
+            assert_eq!(
+                file.launcher_fields(b"AppName"),
+                [b"xmem Launcher".to_vec()]
+            );
+            assert_eq!(file.launcher_fields(b"LaunchOptions"), [Vec::<u8>::new()]);
+            assert!(path.with_file_name(BACKUP).is_file());
         }
-        remove_in(std::slice::from_ref(&root), &profile.id).unwrap();
-        remove_in(std::slice::from_ref(&root), &profile.id).unwrap();
-        assert!(!is_added_in(std::slice::from_ref(&root), &profile.id).unwrap());
+        remove_in(roots).unwrap();
+        remove_in(roots).unwrap();
+        assert!(!is_added_in(roots).unwrap());
+    }
+
+    #[test]
+    fn per_profile_tiles_from_an_older_launcher_become_the_one_launcher_tile() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Steam");
+        fs::create_dir_all(root.join("userdata/1/config")).unwrap();
+        let shortcuts = root.join("userdata/1/config/shortcuts.vdf");
+        let image = temp.path().join("xmem-launcher-v0.1.1-x86_64.AppImage");
+        fs::write(&image, b"appimage").unwrap();
+        let mut file = vdf::read_bytes(&fixture()).unwrap();
+        file.add_legacy_profile_tile("5", "default", &image, -42);
+        file.add_legacy_profile_tile("6", "p-12345678", &image, -43);
+        file.write(&shortcuts).unwrap();
+        assert!(is_added_in(std::slice::from_ref(&root)).unwrap());
+        add_in(std::slice::from_ref(&root), &image).unwrap();
+        let file = vdf::read(&shortcuts).unwrap().unwrap();
+        assert_eq!(
+            file.launcher_fields(b"appid"),
+            [(-42i32).to_le_bytes().to_vec()]
+        );
+        assert_eq!(file.launcher_fields(b"LaunchOptions"), [Vec::<u8>::new()]);
+        // At start-up, too: an older launcher's tiles become the launcher tile, starting the link.
+        let mut older = vdf::read_bytes(&fixture()).unwrap();
+        older.add_legacy_profile_tile("3", "default", &image, -7);
+        older.write(&shortcuts).unwrap();
+        let link = temp.path().join(crate::update::files::LATEST_LINK);
+        follow_in(std::slice::from_ref(&root), &link).unwrap();
+        let file = vdf::read(&shortcuts).unwrap().unwrap();
+        assert_eq!(
+            file.launcher_fields(b"appid"),
+            [(-7i32).to_le_bytes().to_vec()]
+        );
+        assert_eq!(file.launcher_fields(b"LaunchOptions"), [Vec::<u8>::new()]);
+        assert_eq!(
+            file.launcher_fields(b"Exe"),
+            [format!("\"{}\"", link.display()).into_bytes()]
+        );
+        // Someone else's tile in the fixture is untouched.
+        assert!(
+            fs::read(&shortcuts)
+                .unwrap()
+                .windows(4)
+                .any(|w| w == b"Game")
+        );
     }
 
     #[test]
@@ -279,19 +283,20 @@ mod tests {
         fs::create_dir(&games).unwrap();
         let versioned = games.join("xmem-launcher-v0.1.1-x86_64.AppImage");
         fs::write(&versioned, b"0.1.1").unwrap();
-        let profile = Profile::new(ProfileId::default_id(), "Player 1");
-        add_in(std::slice::from_ref(&root), &profile, &versioned).unwrap();
-        let app_id = |file: &vdf::File| file.tile_field(&profile.id, b"appid");
-        let before = app_id(&vdf::read(&shortcuts).unwrap().unwrap());
+        add_in(std::slice::from_ref(&root), &versioned).unwrap();
+        let before = vdf::read(&shortcuts)
+            .unwrap()
+            .unwrap()
+            .launcher_fields(b"appid");
         let link = games.join(crate::update::files::LATEST_LINK);
         std::os::unix::fs::symlink("xmem-launcher-v0.1.1-x86_64.AppImage", &link).unwrap();
         follow_in(std::slice::from_ref(&root), &link).unwrap();
         let file = vdf::read(&shortcuts).unwrap().unwrap();
         assert_eq!(
-            file.tile_field(&profile.id, b"Exe"),
-            Some(format!("\"{}\"", link.display()).into_bytes())
+            file.launcher_fields(b"Exe"),
+            [format!("\"{}\"", link.display()).into_bytes()]
         );
-        assert_eq!(app_id(&file), before);
+        assert_eq!(file.launcher_fields(b"appid"), before);
         // Following again changes nothing; another folder's tile is left alone.
         let mut again = file.clone();
         assert!(!again.follow(&link).unwrap());

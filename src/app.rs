@@ -189,6 +189,7 @@ fn build(window: &AppWindow, paths: Paths, prefs: Prefs) -> Result<Rc<AppContext
     views::storage::install(window, &ctx);
     views::profiles::install(window, &ctx);
     views::logs::install(window, &ctx);
+    views::shortcuts::install(window, &ctx);
     Ok(ctx)
 }
 
@@ -277,6 +278,10 @@ pub fn screenshot(
             "controller" => {
                 anyhow::ensure!(page == Page::Home, "the controller demo is only for home")
             }
+            "shortcuts" | "shortcuts-built" => anyhow::ensure!(
+                page == Page::Settings,
+                "the shortcuts demos are for settings"
+            ),
             _ => anyhow::bail!("unknown screenshot demo {demo}"),
         }
     }
@@ -346,6 +351,16 @@ pub fn screenshot(
     }
     if let Some(demo @ ("build" | "failed")) = demo {
         views::launch::screenshot_demo(&window, demo)?;
+    }
+    if let Some(demo @ ("shortcuts" | "shortcuts-built")) = demo {
+        let shortcuts = window.global::<launcher_ui::ShortcutsView>();
+        shortcuts.set_target("~/Games/Xmem/xmem-launcher-latest.AppImage".into());
+        shortcuts.set_profile_name("Profile 1".into());
+        if demo == "shortcuts-built" {
+            shortcuts.set_game_available(true);
+            shortcuts.set_game_desktop(true);
+        }
+        shortcuts.set_visible(true);
     }
     if demo == Some("controller") {
         window

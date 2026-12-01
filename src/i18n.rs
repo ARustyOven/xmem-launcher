@@ -327,13 +327,15 @@ mod tests {
     }
 
     /// Properties whose text a widget passes through `Locale.t` (CardRow, Action, Toggle, the scaffolds…).
-    const WIDGET_TEXT: [&str; 6] = [
+    const WIDGET_TEXT: [&str; 8] = [
         " title: ",
         " help: ",
         " label: ",
         " subtitle: ",
         " message: ",
         " warn-note: ",
+        " detail: ",
+        " warn-detail: ",
     ];
 
     /// The non-empty string literals in a Slint expression that hold words (not `"%"` or `"x"` glue).

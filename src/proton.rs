@@ -160,6 +160,9 @@ fn add_unique(item: ProtonInstall, found: &mut Vec<ProtonInstall>, seen: &mut Ha
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeRelease {
     pub version: GeVersion,
+    /// The tarball's name without `.tar.gz`, which is also its top folder: `GE-Proton11-16-x86_64` since GE-Proton
+    /// 11-16 ships one per architecture, `GE-Proton11-15` before.
+    pub asset: String,
     pub tarball_url: String,
     pub sha512_url: String,
     pub bytes: u64,
@@ -176,16 +179,33 @@ struct ReleaseAsset {
     size: Option<u64>,
 }
 
+/// The x86_64 tarball: `GE-Proton<v>-x86_64.tar.gz` since 11-16, `GE-Proton<v>.tar.gz` before. The launcher is
+/// x86_64 only, so the aarch64 one is never taken.
+fn release_tarball(assets: &[ReleaseAsset]) -> Result<(&ReleaseAsset, GeVersion)> {
+    assets
+        .iter()
+        .find_map(|asset| {
+            let base = asset
+                .name
+                .strip_prefix("GE-Proton")?
+                .strip_suffix(".tar.gz")?;
+            let plain = base.strip_suffix("-x86_64").unwrap_or(base);
+            let (major, minor) = plain.split_once('-')?;
+            Some((
+                asset,
+                GeVersion {
+                    major: major.parse().ok()?,
+                    minor: minor.parse().ok()?,
+                },
+            ))
+        })
+        .context("the latest GE-Proton release has no x86_64 tarball")
+}
+
 fn parse_release_json(body: &[u8]) -> Result<GeRelease> {
     let release: ReleaseJson = serde_json::from_slice(body).context("parse GitHub release JSON")?;
-    let archive = release
-        .assets
-        .iter()
-        .find(|a| a.name.starts_with("GE-Proton") && a.name.ends_with(".tar.gz"))
-        .context("latest release has no GE-Proton tarball")?;
+    let (archive, version) = release_tarball(&release.assets)?;
     let name = archive.name.strip_suffix(".tar.gz").unwrap();
-    let version =
-        GeVersion::parse(name).context("release tarball has an invalid GE-Proton name")?;
     let checksum_name = format!("{name}.sha512sum");
     let checksum = release
         .assets
@@ -194,6 +214,7 @@ fn parse_release_json(body: &[u8]) -> Result<GeRelease> {
         .context("latest release has no matching SHA-512 checksum")?;
     Ok(GeRelease {
         version,
+        asset: name.to_owned(),
         tarball_url: archive.browser_download_url.clone(),
         sha512_url: checksum.browser_download_url.clone(),
         bytes: archive.size.unwrap_or(0),
@@ -224,6 +245,10 @@ fn latest_release_at(paths: &Paths, api_url: &str) -> Result<GeRelease> {
         request = request.set("If-None-Match", tag);
     }
     let body = match request.call() {
+        // ureq hands back every status below 400 as a response: Not Modified means the cached release is current.
+        Ok(response) if response.status() == 304 => {
+            cached.context("GitHub returned 304 but no cached release exists")?
+        }
         Ok(response) => {
             let new_etag = response.header("ETag").map(str::to_owned);
             let mut bytes = Vec::new();
@@ -238,9 +263,6 @@ fn latest_release_at(paths: &Paths, api_url: &str) -> Result<GeRelease> {
                 crate::fsx::write_atomic(&etag_path, value.as_bytes())?;
             }
             bytes
-        }
-        Err(ureq::Error::Status(304, _)) => {
-            cached.context("GitHub returned 304 but no cached release exists")?
         }
         Err(error) => return Err(error).context("request latest GE-Proton release"),
     };
@@ -259,9 +281,10 @@ pub fn install(
     fs::create_dir_all(paths.downloads()).context("create Proton downloads directory")?;
     fs::create_dir_all(paths.protons()).context("create managed Proton directory")?;
     let name = release.version.name();
-    let archive = paths.downloads().join(format!("{name}.tar.gz"));
-    let part = paths.downloads().join(format!("{name}.tar.gz.part"));
-    let checksum_path = paths.downloads().join(format!("{name}.sha512sum"));
+    let asset = &release.asset;
+    let archive = paths.downloads().join(format!("{asset}.tar.gz"));
+    let part = paths.downloads().join(format!("{asset}.tar.gz.part"));
+    let checksum_path = paths.downloads().join(format!("{asset}.sha512sum"));
     check_cancel(cancel)?;
     download_resumable(
         &release.tarball_url,
@@ -275,7 +298,7 @@ pub fn install(
     download_to_file(&release.sha512_url, &checksum_path, cancel)?;
     let expected = parse_checksum(
         &fs::read_to_string(&checksum_path)?,
-        &format!("{name}.tar.gz"),
+        &format!("{asset}.tar.gz"),
     )?;
     let actual = hash_file(&part)?;
     ensure!(
@@ -290,7 +313,7 @@ pub fn install(
         bail!("{name} is already installed");
     }
     remove_if_exists(&partial)?;
-    let extraction = unpack_release(&archive, &partial, &name);
+    let extraction = unpack_release(&archive, &partial, asset);
     if let Err(error) = extraction {
         let _ = remove_if_exists(&partial);
         return Err(error);
@@ -822,6 +845,44 @@ mod tests {
         assert_eq!(release.sha512_url, "http://fixture/ge.sha512sum");
     }
 
+    #[test]
+    fn picks_the_x86_64_tarball_from_a_per_architecture_release() {
+        let fixture = br#"{"assets":[
+            {"name":"GE-Proton11-16-aarch64.sha512sum","size":1,"browser_download_url":"http://fixture/arm.sha512sum"},
+            {"name":"GE-Proton11-16-aarch64.tar.gz","size":1,"browser_download_url":"http://fixture/arm.tar.gz"},
+            {"name":"GE-Proton11-16-x86_64.sha512sum","size":1,"browser_download_url":"http://fixture/x86.sha512sum"},
+            {"name":"GE-Proton11-16-x86_64.tar.gz","size":99,"browser_download_url":"http://fixture/x86.tar.gz"}]}"#;
+        let release = parse_release_json(fixture).unwrap();
+        assert_eq!(
+            release.version,
+            GeVersion {
+                major: 11,
+                minor: 16
+            }
+        );
+        assert_eq!(release.asset, "GE-Proton11-16-x86_64");
+        assert_eq!(release.tarball_url, "http://fixture/x86.tar.gz");
+        assert_eq!(release.sha512_url, "http://fixture/x86.sha512sum");
+        let arm_only = br#"{"assets":[{"name":"GE-Proton11-16-aarch64.tar.gz","size":1,"browser_download_url":"http://fixture/arm.tar.gz"}]}"#;
+        assert!(parse_release_json(arm_only).is_err());
+    }
+
+    #[test]
+    fn installs_a_per_architecture_tarball_under_its_version() {
+        let temp = tempfile::tempdir().unwrap();
+        let tarpath = temp.path().join("fixture.tar.gz");
+        archive(
+            &tarpath,
+            &[("GE-Proton11-15-x86_64/files/bin/wine", b"wine", 0o755)],
+        );
+        let bytes = fs::read(&tarpath).unwrap();
+        let installed =
+            install_asset(temp.path(), bytes, false, false, "GE-Proton11-15-x86_64").unwrap();
+        assert_eq!(installed.name, "GE-Proton11-15");
+        assert!(installed.path.ends_with("GE-Proton11-15"));
+        assert!(installed.path.join("files/bin/wine").is_file());
+    }
+
     fn archive(path: &Path, payload: &[(&str, &[u8], u32)]) {
         let file = File::create(path).unwrap();
         let encoder = flate2::GzBuilder::new().write(file, flate2::Compression::default());
@@ -923,6 +984,16 @@ mod tests {
         mismatch: bool,
         resume: bool,
     ) -> Result<ProtonInstall> {
+        install_asset(root, tarbytes, mismatch, resume, "GE-Proton11-15")
+    }
+
+    fn install_asset(
+        root: &Path,
+        tarbytes: Vec<u8>,
+        mismatch: bool,
+        resume: bool,
+        asset: &str,
+    ) -> Result<ProtonInstall> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         let hash = if mismatch {
@@ -930,10 +1001,11 @@ mod tests {
         } else {
             format!("{:x}", Sha512::digest(&tarbytes))
         };
-        let checksum = format!("{hash}  GE-Proton11-15.tar.gz\n");
+        let checksum = format!("{hash}  {asset}.tar.gz\n");
         let handle = serve_once(listener, tarbytes.clone(), checksum, resume);
         let release = GeRelease {
             version: MIN_GE,
+            asset: asset.to_owned(),
             tarball_url: format!("http://{addr}/archive"),
             sha512_url: format!("http://{addr}/checksum"),
             bytes: tarbytes.len() as u64,
@@ -1032,6 +1104,7 @@ mod tests {
             &paths(temp.path()),
             &GeRelease {
                 version: MIN_GE,
+                asset: "GE-Proton11-15".into(),
                 tarball_url: String::new(),
                 sha512_url: String::new(),
                 bytes: 0,
@@ -1071,6 +1144,7 @@ mod tests {
             &paths(temp.path()),
             &GeRelease {
                 version: MIN_GE,
+                asset: "GE-Proton11-15".into(),
                 tarball_url: format!("http://{addr}/archive"),
                 sha512_url: String::new(),
                 bytes: 256 * 1024,

@@ -33,7 +33,6 @@ export global ProfilesView {
     in property <string> state-size;
     in property <string> status;
     in property <bool> busy;
-    in property <bool> steam-added;
     in-out property <bool> backup-menu: false;
     in property <bool> creating;
     in property <bool> renaming;
@@ -60,7 +59,6 @@ export global ProfilesView {
     callback duplicate-profile(bool);
     callback delete-profile();
     callback manage-profiles();
-    callback toggle-steam();
 }
 
 component ColourSwatch inherits Pressable {
@@ -280,7 +278,6 @@ export component ProfilesPage inherits Rectangle {
                 spacing: 8px;
                 if ProfilesView.selected-id != ProfilesView.active-id: Action { label: Locale.t("Switch to"); kind: ActionKind.primary; enabled: !ProfilesView.busy; activate => { ProfilesView.switch-profile(ProfilesView.selected-id); } }
                 Action { icon: "copy"; label: Locale.t("Duplicate"); enabled: !ProfilesView.busy; activate => { ProfilesView.duplicate-profile(true); } }
-                Action { icon: "gamepad"; label: ProfilesView.steam-added ? Locale.t("Remove from Steam") : Locale.t("Add to Steam"); enabled: !ProfilesView.busy && ProfilesView.selected-id != ""; activate => { ProfilesView.toggle-steam(); } }
                 Rectangle { horizontal-stretch: 1; }
                 Action { icon: "trash"; label: Locale.t("Delete profile…"); kind: ActionKind.danger; enabled: ProfilesView.profile-rows.length > 1 && !ProfilesView.busy; activate => { ProfilesView.delete-profile(); } }
             }

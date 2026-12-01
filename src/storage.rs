@@ -17,6 +17,23 @@ pub struct Usage {
     pub bytes: u64,
     pub removable: bool,
     pub note: String,
+    /// The folder the row's Open button shows in the file manager (kept rows: saves, backups).
+    pub open: Option<PathBuf>,
+}
+
+/// Where a profile's saves are: `data/<title id>/saves` when the game has made them, else its data folder.
+pub fn saves_folder(data: &Path) -> PathBuf {
+    let titles: Vec<PathBuf> = fs::read_dir(data)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("saves"))
+        .filter(|saves| saves.is_dir())
+        .collect();
+    match titles.as_slice() {
+        [only] => only.clone(),
+        _ => data.to_path_buf(),
+    }
 }
 
 fn row(label: &str, paths: Vec<PathBuf>, removable: bool, note: &str) -> Result<Usage> {
@@ -30,6 +47,7 @@ fn row(label: &str, paths: Vec<PathBuf>, removable: bool, note: &str) -> Result<
         bytes,
         removable,
         note: note.into(),
+        open: None,
     })
 }
 
@@ -113,24 +131,25 @@ pub fn usage(paths: &Paths) -> Result<Vec<Usage>> {
         true,
         "Logs can be saved as a zip from the Logs page.",
     )?);
-    rows.push(row(
-        "Prefixes and saves",
-        profiles
-            .iter()
-            .flat_map(|profile| {
-                let state = paths.profile(&profile.id).state();
-                [state.join("prefix"), state.join("data")]
-            })
-            .collect(),
-        false,
-        "Kept for every profile.",
-    )?);
-    rows.push(row(
+    for profile in &profiles {
+        let pp = paths.profile(&profile.id);
+        let mut kept = row(
+            &format!("Prefix and saves · {}", profile.name),
+            vec![pp.prefix(), pp.game_data()],
+            false,
+            "Kept. Open shows the profile's saves.",
+        )?;
+        kept.open = Some(saves_folder(&pp.game_data()));
+        rows.push(kept);
+    }
+    let mut backups = row(
         "Backups",
         vec![paths.backups()],
         false,
         "Kept so you can restore a profile.",
-    )?);
+    )?;
+    backups.open = Some(paths.backups());
+    rows.push(backups);
     Ok(rows)
 }
 
@@ -261,7 +280,7 @@ mod tests {
         );
         assert_eq!(
             rows.iter()
-                .find(|row| row.label == "Prefixes and saves")
+                .find(|row| row.label == "Prefix and saves · Player one")
                 .unwrap()
                 .bytes,
             0
@@ -285,6 +304,7 @@ mod tests {
             bytes: 4,
             removable: true,
             note: String::new(),
+            open: None,
         };
         assert!(clean(&home.paths, &[forged]).is_err());
         fs::create_dir_all(&home.paths.cache).unwrap();
@@ -299,19 +319,38 @@ mod tests {
     }
 
     #[test]
+    fn open_goes_to_the_saves_of_the_one_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        assert_eq!(saves_folder(&data), data);
+        fs::create_dir_all(data.join("7952987A/saves/0009000000000001")).unwrap();
+        fs::create_dir_all(data.join("7952987A/storage")).unwrap();
+        assert_eq!(saves_folder(&data), data.join("7952987A/saves"));
+        fs::create_dir_all(data.join("1234ABCD/saves")).unwrap();
+        assert_eq!(saves_folder(&data), data);
+    }
+
+    #[test]
     fn rows_have_the_expected_names_and_notes() {
         let home = TempHome::new();
+        ProfileStore { paths: &home.paths }
+            .save(&Profile::new(ProfileId::default_id(), "Player one"))
+            .unwrap();
         let rows = usage(&home.paths).unwrap();
         for label in [
             "Mesa, vkd3d-proton and VIctory build files",
             "Proton versions no profile uses",
             "Downloads",
             "Logs",
-            "Prefixes and saves",
             "Backups",
         ] {
             assert!(rows.iter().any(|row| row.label == label), "missing {label}");
         }
+        let kept = rows
+            .iter()
+            .find(|row| row.label.starts_with("Prefix and saves · "))
+            .unwrap();
+        assert!(!kept.removable && kept.open.is_some());
         assert_eq!(
             rows.iter()
                 .find(|row| row.label.starts_with("Mesa,"))

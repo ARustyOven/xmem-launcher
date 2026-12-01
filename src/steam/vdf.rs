@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 
 use super::{BACKUP, app_id};
-use crate::profiles::{Profile, ProfileId};
 
 const END: u8 = 8;
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -56,18 +55,21 @@ pub(super) struct File {
 }
 
 impl File {
-    pub fn contains(&self, id: &ProfileId) -> bool {
+    /// The launcher has a tile (or tiles an older launcher added, one per profile).
+    pub fn contains_launcher(&self) -> bool {
         self.shortcuts()
-            .is_some_and(|m| m.0.iter().any(|(_, value)| tile_is_profile(value, id)))
+            .is_some_and(|m| m.0.iter().any(|(_, value)| is_ours(value)))
     }
 
-    pub fn upsert(&mut self, profile: &Profile, appimage: &Path) -> Result<()> {
+    /// Adds the one "xmem Launcher" tile, which opens the launcher, or updates it in place. Tiles an older launcher
+    /// added per profile (`--play --profile <id>`) become this one: the first keeps its key and app id, so Steam
+    /// keeps its artwork, and the others go.
+    pub fn upsert_launcher(&mut self, appimage: &Path) -> Result<()> {
         let exe = quote(
             appimage
                 .to_str()
                 .context("AppImage path is not valid UTF-8")?,
         );
-        let name = shortcut_name(profile);
         let start = quote(
             appimage
                 .parent()
@@ -75,40 +77,58 @@ impl File {
                 .to_str()
                 .context("AppImage folder is not valid UTF-8")?,
         );
-        let options = format!("--play --profile {}", profile.id.as_str());
-        let id = app_id(&exe, &name);
         let shortcuts = self.shortcuts_mut();
-        // Keep Steam's numeric key space collision-free, while updating our existing profile tile in place.
-        let existing = shortcuts.0.iter().find_map(|(key, value)| {
-            let Value::Map(tile) = value else { return None };
-            let options = tile.get_str(b"LaunchOptions")?;
-            (options == format!("--play --profile {}", profile.id.as_str()).as_bytes())
-                .then(|| key.clone())
-        });
-        let key = existing.unwrap_or_else(|| {
+        let ours: Vec<Vec<u8>> = shortcuts
+            .0
+            .iter()
+            .filter(|(_, value)| is_ours(value))
+            .map(|(key, _)| key.clone())
+            .collect();
+        let key = ours.first().cloned().unwrap_or_else(|| {
             (0u32..)
                 .map(|n| n.to_string().into_bytes())
                 .find(|key| shortcuts.get(key).is_none())
                 .unwrap_or_default()
         });
-        let mut tile = match shortcuts.get_map(&key) {
-            Some(m) => m.clone(),
-            None => Map::default(),
-        };
-        tile.set(b"appid", Value::Int(id as i32));
-        tile.set(b"AppName", Value::Str(name.into_bytes()));
+        shortcuts
+            .0
+            .retain(|(name, value)| name == &key || !is_ours(value));
+        let mut tile = shortcuts.get_map(&key).cloned().unwrap_or_default();
+        if !matches!(tile.get(b"appid"), Some(Value::Int(_))) {
+            tile.set(b"appid", Value::Int(app_id(&exe, LAUNCHER_NAME) as i32));
+        }
+        tile.set(b"AppName", Value::Str(LAUNCHER_NAME.as_bytes().to_vec()));
         tile.set(b"Exe", Value::Str(exe.into_bytes()));
         tile.set(b"StartDir", Value::Str(start.into_bytes()));
-        tile.set(b"LaunchOptions", Value::Str(options.into_bytes()));
+        tile.set(b"LaunchOptions", Value::Str(Vec::new()));
         tile.set(b"AllowOverlay", Value::Int(1));
-        tile.set(b"tags", Value::Map(Map::default()));
+        if tile.get_map(b"tags").is_none() {
+            tile.set(b"tags", Value::Map(Map::default()));
+        }
         shortcuts.set(&key, Value::Map(tile));
         Ok(())
+    }
+
+    /// Removes the launcher's tile (and per-profile ones from an older launcher). Says whether any went.
+    pub fn remove_launcher(&mut self) -> bool {
+        let shortcuts = self.shortcuts_mut();
+        let before = shortcuts.0.len();
+        shortcuts.0.retain(|(_, value)| !is_ours(value));
+        before != shortcuts.0.len()
     }
 
     /// Points our tiles at `launch` when they start a release-named AppImage or a missing file in its folder (an
     /// update or a rollback moved on). Their app id is kept, so Steam keeps their artwork. Says whether any changed.
     pub fn follow(&mut self, launch: &Path) -> Result<bool> {
+        // Tiles an older launcher added per profile played the game; the tile opens the launcher now.
+        let legacy = self.shortcuts().is_some_and(|m| {
+            m.0.iter().any(|(_, value)| matches!(value, Value::Map(tile)
+                if tile.get_str(b"LaunchOptions").is_some_and(|o| o.starts_with(b"--play --profile "))))
+        });
+        if legacy {
+            self.upsert_launcher(launch)?;
+            return Ok(true);
+        }
         let folder = launch.parent().context("AppImage path has no folder")?;
         let exe = quote(
             launch
@@ -122,10 +142,10 @@ impl File {
         );
         let mut changed = false;
         for (_, value) in &mut self.shortcuts_mut().0 {
+            if !is_ours(value) {
+                continue;
+            }
             let Value::Map(tile) = value else { continue };
-            let ours = tile
-                .get_str(b"LaunchOptions")
-                .is_some_and(|options| options.starts_with(b"--play --profile "));
             let Some(current) = tile.get_str(b"Exe").map(unquote) else {
                 continue;
             };
@@ -138,20 +158,13 @@ impl File {
                         .and_then(|name| name.to_str())
                         .and_then(crate::update::files::release_tag_of)
                         .is_some());
-            if ours && moved_on {
+            if moved_on {
                 tile.set(b"Exe", Value::Str(exe.clone().into_bytes()));
                 tile.set(b"StartDir", Value::Str(start.clone().into_bytes()));
                 changed = true;
             }
         }
         Ok(changed)
-    }
-
-    pub fn remove(&mut self, id: &ProfileId) -> bool {
-        let shortcuts = self.shortcuts_mut();
-        let before = shortcuts.0.len();
-        shortcuts.0.retain(|(_, value)| !tile_is_profile(value, id));
-        before != shortcuts.0.len()
     }
 
     pub fn write(&self, path: &Path) -> Result<()> {
@@ -205,21 +218,28 @@ impl File {
     }
 }
 
-fn tile_is_profile(value: &Value, id: &ProfileId) -> bool {
+/// The launcher's tile name in Steam.
+pub(super) const LAUNCHER_NAME: &str = "xmem Launcher";
+
+/// The launcher's tile: named "xmem Launcher" and starting one of its AppImages; or, from an older launcher, a
+/// tile per profile that played it (`--play --profile <id>`).
+fn is_ours(value: &Value) -> bool {
     let Value::Map(tile) = value else {
         return false;
     };
-    tile.get_str(b"LaunchOptions").is_some_and(|options| {
-        options.strip_prefix(b"--play --profile ") == Some(id.as_str().as_bytes())
-    })
-}
-
-fn shortcut_name(profile: &Profile) -> String {
-    if profile.id.as_str() == "default" {
-        "xmem Launcher".into()
-    } else {
-        format!("xmem Launcher ({})", profile.name)
-    }
+    let legacy = tile
+        .get_str(b"LaunchOptions")
+        .is_some_and(|options| options.starts_with(b"--play --profile "));
+    let launcher = tile.get_str(b"AppName") == Some(LAUNCHER_NAME.as_bytes())
+        && tile.get_str(b"Exe").is_some_and(|exe| {
+            PathBuf::from(unquote(exe))
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.starts_with("xmem-launcher") && name.ends_with(".AppImage")
+                })
+        });
+    legacy || launcher
 }
 
 fn quote(value: &str) -> String {
@@ -344,22 +364,52 @@ fn put_string(out: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 #[cfg(test)]
+pub(super) fn read_bytes(bytes: &[u8]) -> Result<File> {
+    let mut offset = 0;
+    Ok(File {
+        root: parse_map(bytes, &mut offset)?,
+    })
+}
+
+#[cfg(test)]
 impl File {
-    /// A field of the profile's tile, as stored (strings as bytes, ints as their little-endian bytes).
-    pub fn tile_field(&self, id: &ProfileId, key: &[u8]) -> Option<Vec<u8>> {
-        let (_, Value::Map(tile)) = self
-            .shortcuts()?
+    /// The launcher tiles' fields, as stored (strings as bytes, ints as their little-endian bytes).
+    pub fn launcher_fields(&self, key: &[u8]) -> Vec<Vec<u8>> {
+        let Some(shortcuts) = self.shortcuts() else {
+            return Vec::new();
+        };
+        shortcuts
             .0
             .iter()
-            .find(|(_, value)| tile_is_profile(value, id))?
-        else {
-            return None;
-        };
-        match tile.get(key)? {
-            Value::Str(bytes) => Some(bytes.clone()),
-            Value::Int(n) => Some(n.to_le_bytes().to_vec()),
-            _ => None,
-        }
+            .filter(|(_, value)| is_ours(value))
+            .filter_map(|(_, value)| match value {
+                Value::Map(tile) => match tile.get(key)? {
+                    Value::Str(bytes) => Some(bytes.clone()),
+                    Value::Int(n) => Some(n.to_le_bytes().to_vec()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Adds a tile as an older launcher did: one per profile, playing it.
+    pub fn add_legacy_profile_tile(&mut self, key: &str, id: &str, appimage: &Path, app_id: i32) {
+        let mut tile = Map::default();
+        tile.set(b"appid", Value::Int(app_id));
+        tile.set(
+            b"AppName",
+            Value::Str(format!("xmem Launcher ({id})").into_bytes()),
+        );
+        tile.set(
+            b"Exe",
+            Value::Str(quote(appimage.to_str().unwrap()).into_bytes()),
+        );
+        tile.set(
+            b"LaunchOptions",
+            Value::Str(format!("--play --profile {id}").into_bytes()),
+        );
+        self.shortcuts_mut().set(key.as_bytes(), Value::Map(tile));
     }
 }
 

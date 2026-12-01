@@ -49,6 +49,7 @@ fn refresh(
                             size: size(row.bytes).into(),
                             note: crate::i18n::t(&row.note).into(),
                             removable: row.removable,
+                            openable: row.open.is_some(),
                         })
                         .collect();
                     view.set_rows(ModelRc::new(VecModel::from(ui_rows)));
@@ -75,6 +76,27 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     window
         .global::<StorageView>()
         .on_refresh(move || refresh(weak.clone(), refresh_paths.clone(), refresh_rows.clone()));
+
+    let weak = window.as_weak();
+    let open_rows = cached.clone();
+    window.global::<StorageView>().on_open(move |key| {
+        let folder = key
+            .strip_prefix('r')
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| open_rows.lock().ok()?.get(index)?.open.clone());
+        if let Some(folder) = folder
+            && let Err(error) = crate::desktop::open_folder(&folder)
+            && let Some(window) = weak.upgrade()
+        {
+            window.global::<StorageView>().set_status(
+                crate::i18n::tf(
+                    "Could not open the folder: {error}",
+                    &[("error", &format!("{error:#}"))],
+                )
+                .into(),
+            );
+        }
+    });
 
     let weak = window.as_weak();
     let review_rows = cached.clone();

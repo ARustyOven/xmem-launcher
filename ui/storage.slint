@@ -1,7 +1,7 @@
 // Storage: measured folders and explicit cleanup confirmation.
 import { Ink, Locale, Body, Action, ActionKind, Card, CardRow, PageScaffold } from "widgets.slint";
 
-export struct StorageRow { key: string, label: string, size: string, note: string, removable: bool }
+export struct StorageRow { key: string, label: string, size: string, note: string, removable: bool, openable: bool }
 
 export global StorageView {
     in-out property <[StorageRow]> rows;
@@ -14,6 +14,7 @@ export global StorageView {
     callback review(string);
     callback clean(string);
     callback cancel();
+    callback open(string);
 }
 
 export component StoragePanel inherits Rectangle {
@@ -41,7 +42,11 @@ export component StoragePanel inherits Rectangle {
                             width: 116px; label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy;
                             activate => { StorageView.review(row.key); }
                         }
-                        if !row.removable: Text { width: 116px; text: Locale.t("Kept"); color: Ink.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                        if !row.removable && row.openable: Action { icon: "folder";
+                            width: 116px; label: "Open"; kind: ActionKind.secondary;
+                            activate => { StorageView.open(row.key); }
+                        }
+                        if !row.removable && !row.openable: Text { width: 116px; text: Locale.t("Kept"); color: Ink.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }
