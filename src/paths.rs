@@ -21,6 +21,9 @@ pub enum InstallMode {
     Portable,
     /// `cargo run`, or `XMEM_LAUNCHER_HOME` set.
     Development,
+    /// A downloaded AppImage's first run, before the player picks Install or Portable. Data and cache live in a
+    /// throwaway folder (see `choosing`), so nothing is written under XDG or beside the AppImage until they choose.
+    Choosing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +175,9 @@ pub fn installed_appimage(paths: &Paths) -> PathBuf {
 }
 
 pub fn needs_install_choice(paths: &Paths, env: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    if paths.mode == InstallMode::Choosing {
+        return true;
+    }
     let Some(appimage) = env("APPIMAGE")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -188,6 +194,17 @@ pub fn needs_install_choice(paths: &Paths, env: &dyn Fn(&str) -> Option<OsString
             .ok()
             .zip(installed.canonicalize().ok())
             .is_some_and(|(a, b)| a == b))
+}
+
+/// The throwaway roots for `InstallMode::Choosing`: under `$XDG_RUNTIME_DIR` (cleared at log-out), else the
+/// temporary directory. The launcher removes the folder when it exits.
+pub fn choosing(env: &dyn Fn(&str) -> Option<OsString>) -> Paths {
+    let base = env("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(std::env::temp_dir);
+    let root = base.join(format!("xmem-launcher-first-run-{}", std::process::id()));
+    Paths::new(root.join("data"), root.join("cache"), InstallMode::Choosing)
 }
 
 /// The roots for this process, from the real environment.
@@ -279,6 +296,13 @@ mod tests {
         };
         assert!(!needs_install_choice(&p, &env_installed));
         assert!(!needs_install_choice(&p, &|_| None));
+        let first_run = choosing(&|name| match name {
+            "XDG_RUNTIME_DIR" => Some(OsString::from("/run/user/1000")),
+            _ => None,
+        });
+        assert_eq!(first_run.mode, InstallMode::Choosing);
+        assert!(first_run.data.starts_with("/run/user/1000"));
+        assert!(needs_install_choice(&first_run, &|_| None));
         assert_eq!(
             xdg_data_home(&env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "relative")])),
             Some(PathBuf::from("/home/u/.local/share"))

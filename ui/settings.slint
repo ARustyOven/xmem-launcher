@@ -7,7 +7,7 @@ export struct SettingRow {
     key: string, label: string, help: string, value: string, kind: string,
     options: [string], note: string, error: string,
 }
-export struct ProtonRow { path: string, label: string, detail: string, warning: string }
+export struct ProtonRow { path: string, label: string, detail: string }
 export struct SteamRow { id: string, name: string, added: bool }
 
 export global SettingsView {
@@ -160,11 +160,11 @@ component ProtonCard inherits Rectangle {
                     Rectangle { height: 1px; background: Ink.line; }
                     for proton[index] in SettingsView.protons: Rectangle {
                         horizontal-stretch: 1;
-                        height: proton.warning == "" ? (root.width < 400px ? 92px : 70px) : (root.width < 400px ? 128px : 96px);
+                        height: root.width < 400px ? 92px : 70px;
                         vertical-stretch: 0;
                         RadioRow {
                             width: parent.width; height: parent.height; vertical-stretch: 0; checked: SettingsView.proton-choice == proton.path;
-                            title: proton.label; detail: proton.detail; warn-detail: proton.warning;
+                            title: proton.label; detail: proton.detail;
                             selected => { SettingsView.proton-select(proton.path); }
                         }
                         if index < SettingsView.protons.length - 1: Rectangle { x: 18px; y: parent.height - 1px; width: parent.width - 36px; height: 1px; background: Ink.line; }
@@ -196,9 +196,9 @@ component SourceCard inherits VerticalLayout {
 
 component ProtonColumn inherits VerticalLayout {
     spacing: 14px;
-    VerticalLayout { vertical-stretch: 0; spacing: 4px; Heading { text: Locale.t("Proton"); font-size: 30px; height: 36px; vertical-stretch: 0; } Body { text: Locale.t("Choose GE-Proton 11-15 or newer for the required wineserver fixes."); height: 40px; vertical-stretch: 0; } }
+    VerticalLayout { vertical-stretch: 0; spacing: 4px; Heading { text: Locale.t("Proton"); font-size: 30px; height: 36px; vertical-stretch: 0; } Body { text: Locale.t("GE-Proton 11-15 or newer is recommended for the best compatibility."); font-size: 14px; height: 40px; vertical-stretch: 0; } }
     ProtonCard { horizontal-stretch: 1; vertical-stretch: 0; list-height: parent.width < 400px ? 314px : 333px; }
-    HorizontalLayout { vertical-stretch: 0; spacing: 10px; Action { label: "Check for GE-Proton updates"; activate => { SettingsView.proton-check(); } } if SettingsView.download-available: Action { label: "Download"; kind: ActionKind.primary; activate => { SettingsView.proton-install(); } } }
+    HorizontalLayout { vertical-stretch: 0; spacing: 10px; Action { icon: "refresh"; label: "Check for GE-Proton updates"; activate => { SettingsView.proton-check(); } } if SettingsView.download-available: Action { icon: "download"; label: "Download"; kind: ActionKind.primary; activate => { SettingsView.proton-install(); } } }
     if SettingsView.download-progress > 0: Text { text: "" + SettingsView.download-progress + "%"; color: Ink.muted; vertical-stretch: 0; }
     if SettingsView.update-status != "": Body { text: SettingsView.update-status; vertical-stretch: 0; }
 }
@@ -243,7 +243,7 @@ export component SettingsPage inherits Rectangle {
                         for row[index] in SettingsView.steam-rows: CardRow {
                             vertical-stretch: 0;
                             title: row.name; help: row.added ? "In Steam" : "Not in Steam"; divider: true;
-                            Action { width: 180px; label: row.added ? "Remove from Steam" : "Add to Steam"; kind: ActionKind.secondary; activate => { SettingsView.toggle-steam(row.id); } }
+                            Action { icon: "gamepad"; width: 180px; label: row.added ? "Remove from Steam" : "Add to Steam"; kind: ActionKind.secondary; activate => { SettingsView.toggle-steam(row.id); } }
                         }
                         CardRow {
                             title: "Applications menu";
@@ -264,21 +264,21 @@ export component SettingsPage inherits Rectangle {
                             Select { width: 220px; model: [Locale.t("Stable"), Locale.t("Nightly")]; current-value: SettingsView.nightly ? Locale.t("Nightly") : Locale.t("Stable"); selected(value) => { SettingsView.channel-change(value == Locale.t("Nightly")); } }
                         }
                         CardRow { vertical-stretch: 0; title: "Check for updates on startup"; help: "Check when the launcher opens."; divider: true;
-                            Toggle { checked: SettingsView.check-on-start; label: "Check for updates on startup"; toggled(value) => { SettingsView.check-on-start-change(value); } }
+                            Toggle { checked: SettingsView.check-on-start; label: "Check for updates on startup"; toggled(value) => { SettingsView.check-on-start = value; SettingsView.check-on-start-change(value); } }
                         }
                         CardRow { vertical-stretch: 0; title: "Language"; help: "Language used throughout the launcher."; divider: true;
                             Select { width: 220px; model: [Locale.t("Automatic"), Locale.t("English"), Locale.t("Español"), Locale.t("Português (Brasil)")]; current-value: SettingsView.language == "en" ? Locale.t("English") : SettingsView.language == "es" ? Locale.t("Español") : SettingsView.language == "pt-BR" ? Locale.t("Português (Brasil)") : Locale.t("Automatic"); selected(value) => { SettingsView.language-change(value == Locale.t("English") ? "en" : value == Locale.t("Español") ? "es" : value == Locale.t("Português (Brasil)") ? "pt-BR" : ""); } }
                         }
                         CardRow { vertical-stretch: 0; title: "Installed version"; help: "Current launcher version."; divider: true; Text { width: 220px; text: "xmem Launcher " + SettingsView.launcher-version; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
                         CardRow { vertical-stretch: 0; title: "Launcher updates"; help: SettingsView.update-status == "" ? "Check for a newer version." : SettingsView.update-status; divider: true;
-                            Action { width: 220px; label: "Check for updates"; kind: ActionKind.secondary; enabled: !SettingsView.launcher-update-busy; activate => { SettingsView.check-updates(); } }
+                            Action { icon: "refresh"; width: 220px; label: "Check for updates"; kind: ActionKind.secondary; enabled: !SettingsView.launcher-update-busy; activate => { SettingsView.check-updates(); } }
                         }
                         if SettingsView.launcher-tag != "": CardRow {
                             title: "Update available"; help: Locale.fill(Locale.fill(Locale.t("xmem Launcher {tag} is available on the {channel} channel."), "tag", SettingsView.launcher-tag), "channel", SettingsView.nightly ? Locale.t("nightly") : Locale.t("stable")); divider: true;
-                            HorizontalLayout { width: 220px; spacing: 8px; Action { label: "View changelog"; activate => { SettingsView.show-changelog(); } } Action { label: SettingsView.launcher-update-busy ? "Updating…" : "Update"; enabled: !SettingsView.launcher-update-busy; kind: ActionKind.primary; activate => { SettingsView.update-launcher(); } } }
+                            HorizontalLayout { width: 220px; spacing: 8px; Action { icon: "list"; label: "View changelog"; activate => { SettingsView.show-changelog(); } } Action { icon: "download"; label: SettingsView.launcher-update-busy ? "Updating…" : "Update"; enabled: !SettingsView.launcher-update-busy; kind: ActionKind.primary; activate => { SettingsView.update-launcher(); } } }
                         }
                         if SettingsView.launcher-update-busy: CardRow { title: "Update progress"; help: "Installing the launcher update."; divider: true; Text { width: 220px; text: "" + SettingsView.launcher-update-progress + "%"; color: Ink.text; horizontal-alignment: right; vertical-alignment: center; } }
-                        if SettingsView.rollback-available: CardRow { title: "Previous version"; help: "Restore the previous AppImage."; divider: false; Action { width: 220px; label: "Roll back to the previous version"; activate => { SettingsView.rollback-launcher(); } } }
+                        if SettingsView.rollback-available: CardRow { title: "Previous version"; help: "Restore the previous AppImage."; divider: false; Action { icon: "undo"; width: 220px; label: "Roll back to the previous version"; activate => { SettingsView.rollback-launcher(); } } }
                     }
                 }
                 if SettingsView.launcher-changelog != "": Card { horizontal-stretch: 1; vertical-stretch: 0; height: 210px; ScrollView { Text { text: SettingsView.launcher-changelog; color: Ink.text; font-size: 13px; wrap: word-wrap; } } Action { x: parent.width - 120px; y: parent.height - 52px; label: "Close changelog"; activate => { SettingsView.close-changelog(); } } }
@@ -331,7 +331,7 @@ export component SettingsPage inherits Rectangle {
                                 spacing: 8px;
                                 TextField { horizontal-stretch: 1; min-width: 80px; text: SettingsView.advanced-key; label: "Key"; placeholder: "KEY"; edited(value) => { SettingsView.advanced-key = value; } }
                                 TextField { horizontal-stretch: 1; min-width: 80px; text: SettingsView.advanced-value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-value = value; } }
-                                Action { width: 140px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
+                                Action { icon: "plus"; width: 140px; horizontal-stretch: 0; label: "Add setting"; kind: ActionKind.secondary; activate => { SettingsView.advanced-add(SettingsView.advanced-key, SettingsView.advanced-value); } }
                             }
                         }
                     }

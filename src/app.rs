@@ -77,7 +77,12 @@ pub fn run(software_renderer: bool) -> Result<()> {
         // SAFETY: before any thread is started.
         unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
     }
-    let paths = paths::current()?;
+    let mut paths = paths::current()?;
+    let env = |name: &str| std::env::var_os(name);
+    if paths::needs_install_choice(&paths, &env) {
+        // Nothing goes under XDG or beside the AppImage until the player picks Install or Portable.
+        paths = paths::choosing(&env);
+    }
     let Some(lock) = desktop::lock(&paths)? else {
         eprintln!("xmem Launcher is already running.");
         return Ok(());
@@ -116,7 +121,14 @@ pub fn run(software_renderer: bool) -> Result<()> {
     window
         .global::<Shell>()
         .set_page(if needs_setup { Page::Setup } else { Page::Home });
-    window.run().context("run the launcher window")
+    let result = window.run().context("run the launcher window");
+    if paths.mode == paths::InstallMode::Choosing
+        && let Some(root) = paths.data.parent()
+    {
+        drop(lock);
+        let _ = std::fs::remove_dir_all(root);
+    }
+    result
 }
 
 /// Everything the window needs before it shows: Locale, the context, the header, every view's `install`.

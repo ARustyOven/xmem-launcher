@@ -25,8 +25,8 @@ export component StoragePanel inherits Rectangle {
         HorizontalLayout {
             height: 44px; spacing: 8px;
             Rectangle { horizontal-stretch: 1; }
-            Action { label: "Refresh"; kind: ActionKind.secondary; enabled: !StorageView.busy; activate => { StorageView.refresh(); } }
-            Action { label: "Clean all"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.review("all"); } }
+            Action { icon: "refresh"; label: "Refresh"; kind: ActionKind.secondary; enabled: !StorageView.busy; activate => { StorageView.refresh(); } }
+            Action { icon: "trash"; label: "Clean all"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.review("all"); } }
         }
         if StorageView.status != "": Body { text: StorageView.status; }
         Card {
@@ -37,7 +37,7 @@ export component StoragePanel inherits Rectangle {
                     HorizontalLayout {
                         width: 250px; spacing: 12px; alignment: center;
                         Text { width: 112px; text: row.size; color: Ink.text; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
-                        if row.removable: Action {
+                        if row.removable: Action { icon: "trash";
                             width: 116px; label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy;
                             activate => { StorageView.review(row.key); }
                         }
@@ -63,7 +63,7 @@ export component StoragePanel inherits Rectangle {
                 HorizontalLayout {
                     horizontal-stretch: 1; Rectangle { horizontal-stretch: 1; }
                     Action { label: "Cancel"; kind: ActionKind.secondary; activate => { StorageView.cancel(); } }
-                    Action { label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.clean(StorageView.pending-key); } }
+                    Action { icon: "trash"; label: "Clean up"; kind: ActionKind.danger; enabled: !StorageView.busy; activate => { StorageView.clean(StorageView.pending-key); } }
                 }
             }
         }

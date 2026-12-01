@@ -465,5 +465,7 @@
   "Not needed (not an AppImage)": "Não é necessário (não é um AppImage)",
   "Portable: kept beside the AppImage": "Portátil: fica junto ao AppImage",
   "Read the licence": "Ler a licença",
-  "The build downloads Microsoft's Windows SDK, which needs you to accept its licence first.": "A compilação baixa o SDK do Windows da Microsoft, que exige que você aceite a licença antes."
+  "The build downloads Microsoft's Windows SDK, which needs you to accept its licence first.": "A compilação baixa o SDK do Windows da Microsoft, que exige que você aceite a licença antes.",
+  "Portable keeps everything in an XmemLauncher folder beside this AppImage, so you can move them together.": "O modo portátil guarda tudo numa pasta XmemLauncher junto a este AppImage, para você movê-los juntos.",
+  "GE-Proton 11-15 or newer is recommended for the best compatibility.": "Recomendamos o GE-Proton 11-15 ou mais recente para a melhor compatibilidade."
 }

@@ -164,14 +164,6 @@ fn proton_row(install: &crate::proton::ProtonInstall) -> ProtonRow {
         path: install.path.to_string_lossy().into_owned().into(),
         label: label.into(),
         detail: detail.into(),
-        warning: if install.warns() {
-            crate::i18n::t(
-                "Not GE-Proton11-15 or newer: it may lack the wineserver fixes VIctory needs.",
-            )
-            .into()
-        } else {
-            "".into()
-        },
     }
 }
 
@@ -511,7 +503,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             .unwrap_or_else(crate::i18n::detect);
         let sink = update_ctx.sink.clone();
         let weak = update_weak.clone();
-        std::thread::spawn(move || match crate::update::check(channel) {
+        let cache = update_ctx.paths.cache.clone();
+        std::thread::spawn(move || match crate::update::check(channel, &cache) {
             Ok(Some(release)) => {
                 let tag = release.tag.clone();
                 *super::home::update_release().lock().unwrap() = Some(release);
@@ -765,10 +758,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
         .into(),
     );
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
-    let detected = proton_rows(&crate::proton::detect(&ctx.paths, &home));
+    let detected = proton_rows(&crate::proton::detect(
+        &ctx.paths,
+        &crate::proton::steam_home(),
+    ));
     view.set_protons(ModelRc::new(VecModel::from(detected)));
     // The history is intentionally read on the UI thread as required by the screen contract.
     let prefs = ctx.prefs.borrow();
@@ -887,7 +880,6 @@ mod tests {
             steam_row.detail,
             "GE-Proton11-15 · Steam compatibility tool"
         );
-        assert_eq!(steam_row.warning, "");
 
         let old = crate::proton::ProtonInstall {
             name: "Proton-CachyOS".into(),
@@ -897,7 +889,6 @@ mod tests {
         };
         let old_row = proton_row(&old);
         assert_eq!(old_row.detail, "Steam compatibility tool");
-        assert!(old_row.warning.contains("GE-Proton11-15"));
     }
 
     #[test]

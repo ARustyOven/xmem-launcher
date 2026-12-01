@@ -29,9 +29,9 @@ export component LogsPage inherits Rectangle {
         HorizontalLayout {
             Heading { text: Locale.t("Logs"); vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            Action { label: Locale.t("Refresh"); kind: ActionKind.secondary; activate => { LogsView.refresh(); } }
+            Action { icon: "refresh"; label: Locale.t("Refresh"); kind: ActionKind.secondary; activate => { LogsView.refresh(); } }
             Rectangle { width: 8px; }
-            Action { label: Locale.t("Save all logs…"); kind: ActionKind.primary; activate => { LogsView.save-all(); } }
+            Action { icon: "download"; label: Locale.t("Save all logs…"); kind: ActionKind.primary; activate => { LogsView.save-all(); } }
         }
         if LogsView.status != "": Body { text: Locale.t(LogsView.status); }
         HorizontalLayout {

@@ -86,12 +86,12 @@ fn release_order(r: &Release) -> Option<(u64, u64, u64)> {
     parse_tag(&r.tag, r.channel)
 }
 
-/// The newest release on `channel` newer than this launcher, if any.
-pub fn check(channel: Channel) -> Result<Option<Release>> {
-    let paths = crate::paths::current()?;
+/// The newest release on `channel` newer than this launcher, if any. `cache` is the running launcher's cache folder
+/// (portable, installed, or the first run's throwaway one).
+pub fn check(channel: Channel, cache: &Path) -> Result<Option<Release>> {
     check_at(
         channel,
-        &paths.cache,
+        cache,
         &format!("https://api.github.com/repos/{RELEASES_REPO}/releases"),
     )
 }

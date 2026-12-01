@@ -150,7 +150,6 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     );
     view.set_proton_options(string_model(initial_proton_options));
     view.set_proton_details(string_model(initial_proton_details));
-    view.set_proton_warnings(string_model(proton_warnings(&selection.borrow().detected)));
     view.set_proton_choice(selected_index);
     view.set_proton_usable(state.proton_usable);
     view.set_missing_tools(string_model(missing_tools.iter().cloned()));
@@ -248,7 +247,6 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                             &selection.detected,
                             &ctx.paths,
                         )));
-                        view.set_proton_warnings(string_model(proton_warnings(&selection.detected)));
                         view.set_proton_choice(index);
                         view.set_proton_usable(selected_usable(&ctx.paths, &selection.selected));
                         state.borrow_mut().proton_usable = selected_usable(&ctx.paths, &selection.selected);
@@ -312,13 +310,11 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let selected_proton = selected.selected.clone();
                 if let Some(profile) = selected.profile.as_mut() { profile.proton = selected_proton; }
                 let (options, index) = make_proton_options(&selected.detected, &selected.selected);
-                let warnings = proton_warnings(&selected.detected);
                 let details = proton_details(&selected.detected, &ctx.paths);
                 if let Some(window) = weak.upgrade() {
                     let view = window.global::<SetupView>();
                     view.set_proton_options(string_model(options));
                     view.set_proton_details(string_model(details));
-                    view.set_proton_warnings(string_model(warnings));
                     view.set_proton_choice(index);
                     view.set_proton_usable(true);
                     view.set_notice(crate::i18n::t("Proton folder selected.").into());
@@ -462,7 +458,18 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 }
                 return;
             };
-            let paths = ctx.paths.clone();
+            // The window runs from a throwaway folder until now; install into the real XDG roots.
+            let paths = match crate::paths::current() {
+                Ok(paths) => paths,
+                Err(error) => {
+                    if let Some(window) = weak.upgrade() {
+                        window
+                            .global::<SetupView>()
+                            .set_notice(format!("{error:#}").into());
+                    }
+                    return;
+                }
+            };
             let id = ctx
                 .jobs
                 .spawn(JobKind::LauncherUpdate, ctx.sink.clone(), move |_, _, _| {
@@ -498,16 +505,32 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         let weak = weak.clone();
         view.on_run_portable(move || {
             let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
-                if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(crate::i18n::t("APPIMAGE is unavailable. Run this launcher from its AppImage file.").into()); }
+                if let Some(window) = weak.upgrade() {
+                    window.global::<SetupView>().set_notice(
+                        crate::i18n::t(
+                            "APPIMAGE is unavailable. Run this launcher from its AppImage file.",
+                        )
+                        .into(),
+                    );
+                }
                 return;
             };
-            match desktop::make_portable(&appimage) {
-                Ok(()) => if let Some(window) = weak.upgrade() {
-                    let view = window.global::<SetupView>();
-                    view.set_portable_restart(true);
-                    view.set_notice(crate::i18n::t("Portable data folders are ready. Restart from this AppImage to continue.").into());
-                },
-                Err(error) => if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(crate::i18n::tf("Could not enable portable mode: {error}", &[("error", &format!("{error:#}"))]).into()); },
+            // Carry on from the same AppImage, which now finds its portable folder.
+            match desktop::make_portable(&appimage).and_then(|()| desktop::relaunch(&appimage)) {
+                Ok(()) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Err(error) => {
+                    if let Some(window) = weak.upgrade() {
+                        window.global::<SetupView>().set_notice(
+                            crate::i18n::tf(
+                                "Could not enable portable mode: {error}",
+                                &[("error", &format!("{error:#}"))],
+                            )
+                            .into(),
+                        );
+                    }
+                }
             }
         });
     }
@@ -594,9 +617,6 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                             &selection.detected,
                             &ctx.paths,
                         )));
-                        view.set_proton_warnings(string_model(proton_warnings(
-                            &selection.detected,
-                        )));
                         view.set_proton_choice(index);
                         view.set_proton_usable(true);
                         state_events.borrow_mut().proton_usable = true;
@@ -616,11 +636,16 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 view.set_busy(false);
                 match outcome {
                     Outcome::Done => {
-                        view.set_notice(
-                            crate::i18n::t("The launcher is installed. Continue with setup.")
-                                .into(),
-                        );
-                        view.set_step(WizardStep::Game.number());
+                        // Carry on from the installed copy, which uses the installed data folders.
+                        match crate::paths::current()
+                            .map(|paths| crate::paths::installed_appimage(&paths))
+                            .and_then(|installed| desktop::relaunch(&installed))
+                        {
+                            Ok(()) => {
+                                let _ = slint::quit_event_loop();
+                            }
+                            Err(error) => view.set_notice(format!("{error:#}").into()),
+                        }
                     }
                     Outcome::Failed { message, .. } => {
                         view.set_notice(crate::i18n::t(message).into())
@@ -665,6 +690,7 @@ fn install_detail(
     use crate::paths::InstallMode;
     match paths.mode {
         InstallMode::Portable => crate::i18n::t("Portable: kept beside the AppImage"),
+        InstallMode::Choosing => String::new(),
         InstallMode::Development => crate::i18n::t("Not needed (not an AppImage)"),
         InstallMode::Installed if env("APPIMAGE").is_some() => crate::i18n::t("Installed"),
         InstallMode::Installed => crate::i18n::t("Not needed (not an AppImage)"),
@@ -723,20 +749,6 @@ fn proton_details(detected: &[proton::ProtonInstall], paths: &crate::paths::Path
 
 fn proton_options(detected: &[proton::ProtonInstall]) -> Vec<String> {
     detected.iter().map(|item| item.name.clone()).collect()
-}
-
-fn proton_warnings(detected: &[proton::ProtonInstall]) -> Vec<String> {
-    let mut warnings = vec![String::new()];
-    warnings.extend(detected.iter().map(|item| {
-        if item.warns() {
-            crate::i18n::t(
-                "Not GE-Proton11-15 or newer: it may lack the wineserver fixes VIctory needs.",
-            )
-        } else {
-            String::new()
-        }
-    }));
-    warnings
 }
 
 fn ensure_selected_proton(detected: &mut Vec<proton::ProtonInstall>, choice: &ProtonChoice) {

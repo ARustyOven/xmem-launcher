@@ -38,6 +38,20 @@ pub fn lock(paths: &Paths) -> Result<Option<InstanceLock>> {
     Ok(Some(InstanceLock { _file: file }))
 }
 
+/// Starts the launcher again from `appimage` (after Install or Portable), detached, so this window can close and the
+/// new one picks up the chosen data folders. The caller quits its event loop next.
+pub fn relaunch(appimage: &Path) -> Result<()> {
+    std::process::Command::new(appimage)
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE")
+        .env_remove("ARGV0")
+        .env_remove("OWD")
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .with_context(|| format!("start {}", appimage.display()))?;
+    Ok(())
+}
+
 /// Opens a web address in the player's browser. Failure is logged, not shown: the page also prints the address.
 pub fn open_url(url: &str) {
     if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {

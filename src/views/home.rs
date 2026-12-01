@@ -149,12 +149,7 @@ fn update(window: &AppWindow, ctx: &AppContext) {
             )
         }
         ProtonChoice::Path { path } => {
-            let installs = crate::proton::detect(
-                &ctx.paths,
-                &std::env::var_os("HOME")
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_default(),
-            );
+            let installs = crate::proton::detect(&ctx.paths, &crate::proton::steam_home());
             let p = installs.iter().find(|p| p.path == *path);
             (
                 p.map(|p| p.name.clone())
@@ -605,7 +600,8 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         ));
         let channel = p.channel;
         let sink = ctx.sink.clone();
-        std::thread::spawn(move || match crate::update::check(channel) {
+        let cache = ctx.paths.cache.clone();
+        std::thread::spawn(move || match crate::update::check(channel, &cache) {
             Ok(Some(release)) => {
                 let tag = release.tag.clone();
                 *update_release().lock().unwrap() = Some(release);

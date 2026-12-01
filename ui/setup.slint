@@ -9,7 +9,6 @@ export global SetupView {
     in-out property <bool> shaders-found;
     in-out property <[string]> proton-options;
     in-out property <[string]> proton-details;
-    in-out property <[string]> proton-warnings;
     in-out property <int> proton-choice: 0;
     in-out property <bool> proton-usable;
     in-out property <bool> proton-downloading;
@@ -143,7 +142,7 @@ export component SetupPage inherits Rectangle {
                         Body {
                             text: SetupView.step == 0 ? Locale.t("Install the launcher or keep it portable beside this AppImage.")
                                 : SetupView.step == 1 ? Locale.t("Choose the folder from your own console. The launcher reads it in place and never copies or uploads it.")
-                                : SetupView.step == 2 ? Locale.t("Choose GE-Proton for the best compatibility. Older or non-GE versions may not include required fixes.")
+                                : SetupView.step == 2 ? Locale.t("GE-Proton 11-15 or newer is recommended for the best compatibility.")
                                 : SetupView.step == 3 ? Locale.t("The first build needs these tools on your Arch-family system.")
                                 : Locale.t("Build the emulator and its graphics components from the selected upstream source.");
                             font-size: 15px;
@@ -153,12 +152,11 @@ export component SetupPage inherits Rectangle {
                 }
 
                 if SetupView.step == 0: VerticalLayout {
-                    spacing: 12px;
+                    spacing: 12px; alignment: start; vertical-stretch: 0;
                     Body { text: Locale.t("Install copies this AppImage into your user data folder and adds it to your desktop menu."); }
-                    Action { label: Locale.t("Install"); kind: ActionKind.primary; enabled: !SetupView.busy; activate => { SetupView.install-appimage(); } }
-                    Body { text: Locale.t("Portable mode stores data beside this AppImage. Restart the launcher from the same file after choosing it."); }
-                    Action { label: Locale.t("Run portable"); kind: ActionKind.secondary; enabled: !SetupView.busy; activate => { SetupView.run-portable(); } }
-                    if SetupView.portable-restart: Body { text: Locale.t("Portable mode is ready. Restart the launcher from this AppImage to continue."); }
+                    Action { icon: "download"; label: Locale.t("Install"); kind: ActionKind.primary; enabled: !SetupView.busy; activate => { SetupView.install-appimage(); } }
+                    Body { text: Locale.t("Portable keeps everything in an XmemLauncher folder beside this AppImage, so you can move them together."); }
+                    Action { icon: "folder"; label: Locale.t("Run portable"); kind: ActionKind.secondary; enabled: !SetupView.busy; activate => { SetupView.run-portable(); } }
                 }
 
                 if SetupView.step == 1: VerticalLayout {
@@ -174,7 +172,7 @@ export component SetupPage inherits Rectangle {
                             text <=> SetupView.game-dir;
                             edited(value) => { SetupView.game-dir-edited(value); }
                         }
-                        Action { label: Locale.t("Choose folder…"); kind: ActionKind.secondary; target-height: 44px; activate => { SetupView.choose-game-folder(); } }
+                        Action { icon: "folder"; label: Locale.t("Choose folder…"); kind: ActionKind.secondary; target-height: 44px; activate => { SetupView.choose-game-folder(); } }
                     }
                     Rectangle {
                         height: 104px;
@@ -224,7 +222,7 @@ export component SetupPage inherits Rectangle {
                                     // Fixed-height wrappers keep the scroll content from stretching rows to the viewport.
                                     // (RadioRow's internal text layout can otherwise expand to fill the ScrollView.)
                                     horizontal-stretch: 1;
-                                    height: SetupView.proton-warnings[index] != "" ? 96px : 68px;
+                                    height: 68px;
                                     vertical-stretch: 0;
                                     RadioRow {
                                         width: parent.width;
@@ -233,7 +231,6 @@ export component SetupPage inherits Rectangle {
                                         checked: SetupView.proton-choice == index;
                                         title: option;
                                         detail: SetupView.proton-details[index];
-                                        warn-detail: SetupView.proton-warnings[index];
                                         pill: index == 0 ? "Recommended" : "";
                                         selected => { SetupView.select-proton(index); }
                                     }
@@ -248,7 +245,7 @@ export component SetupPage inherits Rectangle {
                             }
                         }
                     }
-                    if SetupView.proton-choice == 0 && !SetupView.proton-usable: Action {
+                    if SetupView.proton-choice == 0 && !SetupView.proton-usable: Action { icon: "download";
                         label: SetupView.proton-downloading ? Locale.t("Downloading…") : Locale.t("Download latest GE-Proton");
                         kind: ActionKind.secondary;
                         enabled: !SetupView.proton-downloading;
@@ -261,7 +258,7 @@ export component SetupPage inherits Rectangle {
                         Rectangle { width: parent.width * SetupView.download-progress / 100; height: parent.height; background: Ink.spectrum; border-radius: 6px; }
                     }
                     HorizontalLayout {
-                        Action { width: 220px; label: Locale.t("Another folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-proton-folder(); } }
+                        Action { icon: "folder"; width: 220px; label: Locale.t("Another folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-proton-folder(); } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
@@ -302,7 +299,7 @@ export component SetupPage inherits Rectangle {
                             border-radius: 6px;
                             TextInput { x: 14px; width: parent.width - 28px; height: parent.height; text: SetupView.yay-line; read-only: true; color: Ink.text; font-size: 13px; font-family: "DejaVu Sans Mono"; vertical-alignment: center; selection-background-color: Ink.selected; }
                         }
-                        Action { label: Locale.t("Check again"); kind: ActionKind.secondary; activate => { SetupView.check-tools(); } }
+                        Action { icon: "refresh"; label: Locale.t("Check again"); kind: ActionKind.secondary; activate => { SetupView.check-tools(); } }
                     }
                 }
 
@@ -325,7 +322,7 @@ export component SetupPage inherits Rectangle {
                             Text { text: Locale.t("The build downloads Microsoft's Windows SDK, which needs you to accept its licence first."); color: Ink.muted; font-size: 14px; wrap: word-wrap; }
                             HorizontalLayout { alignment: start; TextLink { label: "Read the licence"; activate => { SetupView.read-msvc-license(); } } }
                         }
-                        VerticalLayout { alignment: center; Toggle { label: "Accept the Windows SDK licence"; checked: SetupView.msvc-license-accepted; toggled(value) => { SetupView.msvc-license-changed(value); } } }
+                        VerticalLayout { alignment: center; Toggle { label: "Accept the Windows SDK licence"; checked: SetupView.msvc-license-accepted; toggled(value) => { SetupView.msvc-license-accepted = value; SetupView.msvc-license-changed(value); } } }
                     } }
                 }
 
@@ -335,9 +332,9 @@ export component SetupPage inherits Rectangle {
                     spacing: 12px;
                     Rectangle { horizontal-stretch: 1; }
                     // `if`, not `visible`: a hidden item still takes its room in a layout.
-                    if SetupView.step > 0 && !SetupView.portable-restart: Action { label: Locale.t("Back"); kind: ActionKind.secondary; activate => { SetupView.back(); } }
-                    if SetupView.step == 4: Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; enabled: !SetupView.busy && SetupView.msvc-license-accepted; activate => { SetupView.build(); } }
-                    if SetupView.step > 0 && SetupView.step < 4 && !SetupView.portable-restart: Action {
+                    if SetupView.step > (SetupView.install-choice-visible ? 0 : 1) && !SetupView.portable-restart: Action { icon: "arrow-left"; label: Locale.t("Back"); kind: ActionKind.secondary; activate => { SetupView.back(); } }
+                    if SetupView.step == 4: Action { icon: "wrench"; label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; enabled: !SetupView.busy && SetupView.msvc-license-accepted; activate => { SetupView.build(); } }
+                    if SetupView.step > 0 && SetupView.step < 4 && !SetupView.portable-restart: Action { icon: "arrow-right"; icon-after: true;
                         label: Locale.t("Continue");
                         kind: ActionKind.primary;
                         enabled: (SetupView.step == 1 && SetupView.exe-found && SetupView.shaders-found)

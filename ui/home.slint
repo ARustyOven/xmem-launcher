@@ -72,9 +72,9 @@ export component HomePage inherits Rectangle {
                     Body { text: HomeView.subline; color: Ink.muted; font-size: 16px; }
                 }
                 HorizontalLayout { spacing: 12px; alignment: start; vertical-stretch: 0; height: 64px;
-                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Play"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.play(); } }
-                    if !HomeView.built && !HomeView.building: Action { label: Locale.t("Build"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.build(); } }
-                    if HomeView.built && !HomeView.building: Action { label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; target-height: 64px; horizontal-padding: 22px; activate => { HomeView.shaders(); } }
+                    if HomeView.built && !HomeView.building: Action { icon: "play"; label: Locale.t("Play"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.play(); } }
+                    if !HomeView.built && !HomeView.building: Action { icon: "wrench"; label: Locale.t("Build"); kind: ActionKind.play; target-height: 64px; horizontal-padding: 36px; activate => { HomeView.build(); } }
+                    if HomeView.built && !HomeView.building: Action { icon: "layers"; label: Locale.t("Prepare shaders"); kind: ActionKind.secondary; target-height: 64px; horizontal-padding: 22px; activate => { HomeView.shaders(); } }
                     if HomeView.building: Pressable { feedback: false; height: 44px; Body { text: Locale.t("View build progress"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { Shell.navigate(Page.launch); } }
                     if HomeView.busy-message: Body { text: Locale.t("A job is already running."); color: Ink.warn-text; vertical-alignment: center; }
                 }
@@ -112,7 +112,7 @@ export component HomePage inherits Rectangle {
                     }
                     Rectangle { height: 1px; background: Ink.line; }
                     HorizontalLayout { spacing: 10px; padding-left: 22px; padding-right: 22px; padding-top: 12px; padding-bottom: 12px;
-                        if HomeView.update-target != "" || HomeView.pin-note != "": Action { label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target); kind: ActionKind.secondary; activate => { HomeView.build(); } }
+                        if HomeView.update-target != "" || HomeView.pin-note != "": Action { icon: "refresh"; label: HomeView.pin-note != "" ? Locale.fill(Locale.t("Build {sha}"), "sha", HomeView.pin-note) : Locale.fill(Locale.t("Update to {sha}"), "sha", HomeView.update-target); kind: ActionKind.secondary; activate => { HomeView.build(); } }
                         Rectangle { horizontal-stretch: 1; }
                         Pressable { feedback: false; Body { text: Locale.t("Pin a commit…"); color: parent.pressed ? Ink.link.darker(25%) : parent.hovered ? Ink.link.brighter(25%) : Ink.link; animate color { duration: 120ms; } vertical-alignment: center; } activate => { HomeView.pin(); } }
                     }
@@ -122,8 +122,8 @@ export component HomePage inherits Rectangle {
         if HomeView.launcher-update != "": Rectangle { background: Ink.selected; border-radius: 8px; HorizontalLayout {
             padding: 12px; spacing: 12px;
             Body { text: HomeView.launcher-update; color: Ink.text; horizontal-stretch: 1; vertical-alignment: center; }
-            if !HomeView.launcher-update-busy: Action { label: Locale.t("View changelog"); kind: ActionKind.secondary; activate => { HomeView.show-changelog(); } }
-            if !HomeView.launcher-update-busy: Action { label: Locale.t("Update launcher"); kind: ActionKind.secondary; activate => { HomeView.update-launcher(); } }
+            if !HomeView.launcher-update-busy: Action { icon: "list"; label: Locale.t("View changelog"); kind: ActionKind.secondary; activate => { HomeView.show-changelog(); } }
+            if !HomeView.launcher-update-busy: Action { icon: "download"; label: Locale.t("Update launcher"); kind: ActionKind.secondary; activate => { HomeView.update-launcher(); } }
             if HomeView.launcher-update-busy: Body { text: HomeView.launcher-update-progress > 0 ? Locale.fill(Locale.t("Updating launcher: {percent}%"), "percent", "" + HomeView.launcher-update-progress) : Locale.t("Updating launcher…"); color: Ink.text; vertical-alignment: center; }
             if HomeView.launcher-update-status != "": Body { text: Locale.t(HomeView.launcher-update-status); color: Ink.warn-text; vertical-alignment: center; }
         } }
