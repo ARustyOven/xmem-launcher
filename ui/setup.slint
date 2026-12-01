@@ -1,0 +1,12 @@
+// The first-run wizard: install or portable, game files, Proton, build tools, first build.
+// Owned by wave task 2A. Keep `SetupView` and `SetupPage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global SetupView {
+    in property <bool> ready;
+}
+
+export component SetupPage inherits PagePlaceholder {
+    title: Locale.t("Set up");
+    body: Locale.t("The first-run wizard will show here.");
+}

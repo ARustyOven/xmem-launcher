@@ -1,0 +1,12 @@
+// Storage: what the launcher's folders hold and Clean up. Owned by wave task 2E; Settings (2C) shows StoragePanel
+// in its Storage section. Keep `StorageView` and `StoragePanel`.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global StorageView {
+    in property <bool> ready;
+}
+
+export component StoragePanel inherits PagePlaceholder {
+    title: Locale.t("Storage");
+    body: Locale.t("Folder sizes and Clean up will show here.");
+}

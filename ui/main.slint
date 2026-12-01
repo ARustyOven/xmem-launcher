@@ -1,9 +1,16 @@
 // The launcher window: a header with the pages and the profile, then the open page.
 import { Ink, Locale, Pressable } from "widgets.slint";
 import { Page, Shell } from "shell.slint";
-import { HomePage, SettingsPage, ProfilesPage, LogsPage, SetupPage, LaunchPage } from "pages.slint";
+import { HomeView, HomePage } from "home.slint";
+import { LaunchView, LaunchPage } from "launch.slint";
+import { SetupView, SetupPage } from "setup.slint";
+import { SettingsView, SettingsPage } from "settings.slint";
+import { ProfilesView, ProfilesPage, ProfileChip } from "profiles.slint";
+import { LogsView, LogsPage } from "logs.slint";
+import { StorageView } from "storage.slint";
 
-export { Ink, Locale, Page, Shell }
+// Every global Rust sets must be exported from here.
+export { Ink, Locale, Page, Shell, HomeView, LaunchView, SetupView, SettingsView, ProfilesView, LogsView, StorageView }
 
 component Tab inherits Pressable {
     in property <string> label;
@@ -56,44 +63,38 @@ export component AppWindow inherits Window {
                     vertical-alignment: center;
                 }
                 Rectangle { width: 24px; }
-                Tab {
-                    label: Locale.t("Home");
-                    selected: Shell.page == Page.home;
-                    activate => { Shell.navigate(Page.home); }
+                // The first-run wizard shows only the wordmark and where you are.
+                if Shell.page == Page.setup: Text {
+                    text: Locale.t("Set up");
+                    color: Ink.muted;
+                    font-size: 15px;
+                    vertical-alignment: center;
                 }
-                Tab {
-                    label: Locale.t("Settings");
-                    selected: Shell.page == Page.settings;
-                    activate => { Shell.navigate(Page.settings); }
-                }
-                Tab {
-                    label: Locale.t("Profiles");
-                    selected: Shell.page == Page.profiles;
-                    activate => { Shell.navigate(Page.profiles); }
-                }
-                Tab {
-                    label: Locale.t("Logs");
-                    selected: Shell.page == Page.logs;
-                    activate => { Shell.navigate(Page.logs); }
+                if Shell.page != Page.setup: HorizontalLayout {
+                    spacing: 4px;
+                    Tab {
+                        label: Locale.t("Home");
+                        selected: Shell.page == Page.home;
+                        activate => { Shell.navigate(Page.home); }
+                    }
+                    Tab {
+                        label: Locale.t("Settings");
+                        selected: Shell.page == Page.settings;
+                        activate => { Shell.navigate(Page.settings); }
+                    }
+                    Tab {
+                        label: Locale.t("Profiles");
+                        selected: Shell.page == Page.profiles;
+                        activate => { Shell.navigate(Page.profiles); }
+                    }
+                    Tab {
+                        label: Locale.t("Logs");
+                        selected: Shell.page == Page.logs;
+                        activate => { Shell.navigate(Page.logs); }
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: end;
-                    Rectangle {
-                        width: 14px;
-                        height: 14px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 7px;
-                        background: Shell.profile-colour;
-                    }
-                    Text {
-                        text: Shell.profile-name;
-                        color: Ink.text;
-                        font-size: 15px;
-                        vertical-alignment: center;
-                    }
-                }
+                if Shell.page != Page.setup: ProfileChip { y: (parent.height - self.height) / 2; }
             }
         }
         if Shell.page == Page.home: HomePage { vertical-stretch: 1; }

@@ -1,0 +1,12 @@
+// The progress page for a build, shader preparation or a game start: steps, overall progress, output, Stop.
+// Owned by wave task 2B. Keep `LaunchView` and `LaunchPage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global LaunchView {
+    in property <bool> ready;
+}
+
+export component LaunchPage inherits PagePlaceholder {
+    title: Locale.t("Working");
+    body: Locale.t("Build and launch progress will show here.");
+}

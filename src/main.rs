@@ -26,7 +26,9 @@ mod steam;
 mod storage;
 #[cfg(test)]
 mod testkit;
+mod ui_events;
 mod update;
+mod views;
 
 use std::process::ExitCode;
 

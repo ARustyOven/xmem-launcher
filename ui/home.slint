@@ -1,0 +1,12 @@
+// Home: Play, Prepare shaders, status rows, the commit feed with Update, the launcher-update banner.
+// Owned by wave task 2B. Keep `HomeView` and `HomePage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global HomeView {
+    in property <bool> ready;
+}
+
+export component HomePage inherits PagePlaceholder {
+    title: Locale.t("Home");
+    body: Locale.t("Play, the build's status and the new commits upstream will show here.");
+}

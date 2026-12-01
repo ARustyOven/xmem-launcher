@@ -1,0 +1,12 @@
+// Logs: the list of logs, a viewer, Save all logs.
+// Owned by wave task 2E. Keep `LogsView` and `LogsPage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global LogsView {
+    in property <bool> ready;
+}
+
+export component LogsPage inherits PagePlaceholder {
+    title: Locale.t("Logs");
+    body: Locale.t("Build, shader and play logs will show here.");
+}

@@ -1,0 +1,12 @@
+// Settings: the profile's curated settings by group, Advanced, Proton and source, Updates, Storage (StoragePanel from storage.slint), Steam and desktop.
+// Owned by wave task 2C. Keep `SettingsView` and `SettingsPage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+
+export global SettingsView {
+    in property <bool> ready;
+}
+
+export component SettingsPage inherits PagePlaceholder {
+    title: Locale.t("Settings");
+    body: Locale.t("Game, graphics, controller, Proton, source and launcher settings will show here.");
+}

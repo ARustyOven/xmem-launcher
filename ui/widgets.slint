@@ -104,3 +104,17 @@ export component Body inherits Text {
     font-size: 15px;
     wrap: word-wrap;
 }
+
+// A page that is not built yet: a title and a line. Screen tasks replace their page's body.
+export component PagePlaceholder inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    background: Ink.page;
+    VerticalLayout {
+        padding: 36px;
+        spacing: 12px;
+        alignment: start;
+        Heading { text: root.title; }
+        Body { text: root.body; }
+    }
+}

@@ -1,0 +1,46 @@
+// Profiles: list, create, rename, colour, duplicate, delete, backups (back up, restore, export, import), and the header's profile switcher (ProfileChip).
+// Owned by wave task 2D. Keep `ProfilesView` and `ProfilesPage` (main.slint imports them); add what the page needs.
+import { Ink, Locale, PagePlaceholder, Pressable } from "widgets.slint";
+import { Shell, Page } from "shell.slint";
+
+export global ProfilesView {
+    in property <bool> ready;
+}
+
+export component ProfilesPage inherits PagePlaceholder {
+    title: Locale.t("Profiles");
+    body: Locale.t("Profiles, their Proton prefixes and save backups will show here.");
+}
+
+// The header's profile chip. 2D turns it into the switcher (a popup listing profiles, Manage…).
+export component ProfileChip inherits Pressable {
+    min-width: name.preferred-width + 48px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: Shell.profile-name;
+    activate => { Shell.navigate(Page.profiles); }
+    Rectangle {
+        border-radius: 6px;
+        border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
+        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : Ink.line;
+        background: root.hovered ? Ink.raised : transparent;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                background: Shell.profile-colour;
+            }
+            name := Text {
+                text: Shell.profile-name;
+                color: Ink.text;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
