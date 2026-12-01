@@ -53,6 +53,8 @@ pub struct Prefs {
     /// The player accepted Microsoft's licence for the Windows SDK that setup.sh downloads with xwin. Until then the
     /// launcher never answers xwin's licence question for them.
     pub msvc_license_accepted: bool,
+    /// Download AMD's FSR 4 files with every build (`setup.sh fsr4`), so turning FSR 4 on later needs no rebuild.
+    pub include_fsr4: bool,
 }
 
 impl Default for Prefs {
@@ -67,6 +69,7 @@ impl Default for Prefs {
             check_on_start: true,
             set_up: false,
             msvc_license_accepted: false,
+            include_fsr4: false,
         }
     }
 }

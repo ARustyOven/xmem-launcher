@@ -23,7 +23,7 @@ struct ProfileModel {
     colour: String,
     initial: String,
     playing: bool,
-    /// The row's second line: "Playing now" for the active profile, else its console.
+    /// The row's second line: "In use" for the active profile, else its console.
     detail: String,
 }
 
@@ -60,7 +60,7 @@ fn profile_model(
 ) -> ProfileModel {
     let playing = &profile.id == active;
     let detail = if playing {
-        crate::i18n::t("Playing now")
+        crate::i18n::t("In use")
     } else {
         console_label(profile, catalog)
             .map(|console| crate::i18n::tf("{console} profile", &[("console", &console)]))
@@ -550,12 +550,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
 
     let pending_delete = Rc::new(RefCell::new(None::<(JobId, ProfileId, ProfileId, bool)>));
+    // The profile shown when Delete was pressed. Confirm deletes exactly this one, whatever the list shows by then.
+    let delete_target = Rc::new(RefCell::new(None::<ProfileId>));
     let weak = window.as_weak();
     let context = ctx.clone();
+    let ask_delete = delete_target.clone();
     global.on_delete_profile(move || {
         if let Some(window) = weak.upgrade() {
             let view = window.global::<ProfilesView>();
             if context.jobs.busy() { view.set_status(player_message("A profile cannot be deleted while a game or other exclusive task is running.").into()); return; }
+            let Some(id) = ProfileId::parse(view.get_selected_id().as_ref()) else { return; };
+            *ask_delete.borrow_mut() = Some(id);
             view.set_confirm_restore(false); view.set_confirm_visible(true); view.set_confirm_title(player_message("Delete profile?").into());
             view.set_confirm_body(player_message("The profile will be backed up before it is removed.").into());
         }
@@ -594,6 +599,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let restore_pending = pending.clone();
     let delete_pending = pending_delete.clone();
     let duplicate_pending = pending_duplicate.clone();
+    let confirm_delete = delete_target.clone();
     global.on_confirm_action(move || {
         if let Some(window) = weak.upgrade() {
             let view = window.global::<ProfilesView>();
@@ -616,9 +622,12 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     let _ = job;
                 } else { view.set_status(player_message("A backup cannot be restored while a game or other exclusive task is running.").into()); }
             } else {
+                // Take the profile chosen when Delete was pressed. (Refreshing first used to reselect the active
+                // profile, so confirming deleted that one instead.)
+                let Some(id) = confirm_delete.borrow_mut().take() else { return; };
                 if context.jobs.busy() { view.set_status(player_message("A profile cannot be deleted while a game or other exclusive task is running.").into()); return; }
-                let Ok(profiles) = refresh(&window, &context, None) else { return; };
-                let id = match ProfileId::parse(view.get_selected_id().as_ref()) { Some(id) => id, None => return };
+                let Ok(profiles) = refresh(&window, &context, Some(&id)) else { return; };
+                if !profiles.iter().any(|p| p.id == id) { return; }
                 if !action_allowed(Action::Delete, false, false, profiles.len()) { view.set_status(player_message("The last profile cannot be deleted.").into()); return; }
                 let next = profiles.iter().find(|p| p.id != id).map(|p| p.id.clone()).unwrap();
                 let was_active = context.active_profile().is_ok_and(|profile| profile.id == id);
@@ -634,7 +643,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
 
     let weak = window.as_weak();
+    let cancel_delete = delete_target.clone();
     global.on_cancel_confirm(move || {
+        cancel_delete.borrow_mut().take();
         if let Some(window) = weak.upgrade() {
             window.global::<ProfilesView>().set_confirm_visible(false);
         }
@@ -804,7 +815,7 @@ mod tests {
         let row = profile_model(&profile, &ProfileId::default_id(), &catalog);
         assert_eq!(row.initial, "P");
         assert!(row.playing);
-        assert_eq!(row.detail, "Playing now");
+        assert_eq!(row.detail, "In use");
         let mut couch = Profile::new(ProfileId::parse("p-1a2b3c4d").unwrap(), "Couch");
         couch
             .settings

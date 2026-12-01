@@ -39,6 +39,8 @@ pub struct ProgressModel {
     pub progress: f32,
     /// Set when the build stopped at xwin's licence question: the licence's address, for Read and Accept.
     pub license_url: String,
+    /// The player has looked at the failure (Back to Home), so the header stops pointing at it.
+    pub failure_seen: bool,
 }
 
 /// xwin's question when it has no answer: `Do you accept the license at <url> (yes | no)?`.
@@ -66,6 +68,7 @@ impl ProgressModel {
                 self.error.clear();
                 self.output.clear();
                 self.license_url.clear();
+                self.failure_seen = false;
                 self.title = match kind {
                     ProgressKind::Build => "Building".into(),
                     ProgressKind::Shaders => "Preparing shaders".into(),
@@ -294,6 +297,30 @@ impl ProgressModel {
     fn output(&self) -> String {
         self.output.join("\n")
     }
+
+    /// The header button's text: the running job and how far it is, or the failure until it has been seen.
+    fn header_label(&self) -> String {
+        let percent = format!("{}", (self.progress * 100.0).round() as i32);
+        if self.running {
+            match self.kind {
+                Some(ProgressKind::Build) => {
+                    crate::i18n::tf("Building · {percent}%", &[("percent", &percent)])
+                }
+                Some(ProgressKind::Shaders) => {
+                    crate::i18n::tf("Preparing shaders · {percent}%", &[("percent", &percent)])
+                }
+                Some(ProgressKind::Play) => crate::i18n::t("Playing"),
+                None => String::new(),
+            }
+        } else if self.failed && !self.failure_seen {
+            match self.kind {
+                Some(ProgressKind::Build) => crate::i18n::t("Build failed"),
+                _ => crate::i18n::t(&self.title),
+            }
+        } else {
+            String::new()
+        }
+    }
 }
 
 fn render(window: &AppWindow, model: &ProgressModel) {
@@ -307,6 +334,10 @@ fn render(window: &AppWindow, model: &ProgressModel) {
     ui.set_steps(slint::ModelRc::new(slint::VecModel::from(model.rows())));
     ui.set_output(model.output().into());
     ui.set_license_url(model.license_url.clone().into());
+    let shell = window.global::<Shell>();
+    shell.set_job_label(model.header_label().into());
+    shell.set_job_progress(model.progress);
+    shell.set_job_failed(!model.running && model.failed);
 }
 
 /// Feeds a deterministic build snapshot from recorded upstream output into the progress view.
@@ -418,8 +449,11 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         crate::desktop::open_url(&url);
     });
     let weak = window.as_weak();
+    let seen = model.clone();
     window.global::<LaunchView>().on_back_home(move || {
         if let Some(w) = weak.upgrade() {
+            seen.borrow_mut().failure_seen = true;
+            render(&w, &seen.borrow());
             w.global::<Shell>().set_page(Page::Home);
         }
     });
@@ -485,6 +519,24 @@ mod tests {
             kind,
         }
     }
+    #[test]
+    fn the_header_shows_a_running_build_and_a_failure_until_it_is_seen() {
+        let mut model = ProgressModel::default();
+        assert_eq!(model.header_label(), "");
+        model.apply(&Event::Started {
+            job: JobId(7),
+            kind: JobKind::Build,
+        });
+        model.progress = 0.34;
+        model.running = true;
+        assert_eq!(model.header_label(), "Building · 34%");
+        model.running = false;
+        model.failed = true;
+        assert_eq!(model.header_label(), "Build failed");
+        model.failure_seen = true;
+        assert_eq!(model.header_label(), "");
+    }
+
     #[test]
     fn a_licence_stop_asks_the_player_instead_of_showing_an_error() {
         let lines = vec![

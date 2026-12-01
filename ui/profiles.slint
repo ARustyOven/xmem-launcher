@@ -1,5 +1,5 @@
 // Profiles and saves: profile management, backups, and the header switcher.
-import { Ink, Locale, Pressable, Action, ActionKind, Heading, Body, Card, TextField, TextLink, DashedOutlineButton, Kicker, Mono } from "widgets.slint";
+import { Ink, Locale, Pressable, Action, ActionKind, Heading, Body, Card, TextField, TextLink, DashedOutlineButton, Kicker, Mono, Glyph } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Shell, Page } from "shell.slint";
 
@@ -126,7 +126,7 @@ export component ProfilesPage inherits Rectangle {
                     }
                 }
                 if ProfilesView.creating: HorizontalLayout {
-                    new-name := TextField { text: Locale.t("New profile"); placeholder: ""; edited(value) => { } }
+                    new-name := TextField { text: Locale.fill(Locale.t("Profile {n}"), "n", "" + (ProfilesView.profile-rows.length + 1)); placeholder: ""; edited(value) => { } }
                     Action { icon: "plus"; label: Locale.t("Create"); kind: ActionKind.primary; activate => { ProfilesView.create-profile(new-name.text); } }
                 }
                 if !ProfilesView.creating: DashedOutlineButton {
@@ -308,46 +308,51 @@ export component ProfilesPage inherits Rectangle {
 
 export component ProfileChip inherits Pressable {
     in-out property <bool> open-popup: false;
-    min-width: min(name.preferred-width, 144px) + 48px;
+    // A switcher only when there is another profile to switch to; with one profile it is a plain label.
+    enabled: ProfilesView.switcher-rows.length > 1;
+    feedback: root.enabled;
+    // Dot 12 + name + chevron 16, with 12 px padding and 8 px gaps.
+    min-width: min(name.preferred-width, 144px) + (root.enabled ? 76px : 52px);
     height: 40px;
     accessible-role: button;
     accessible-label: Shell.profile-name;
-    activate => { root.open-popup = !root.open-popup; }
+    activate => { popup.show(); }
     Rectangle {
         border-radius: 6px;
         border-width: (Ink.focus-visible && root.has-focus) ? 3px : 1px;
-        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : Ink.line;
-        background: root.hovered ? Ink.raised : transparent;
+        border-color: (Ink.focus-visible && root.has-focus) ? Ink.focus : root.enabled ? Ink.line : transparent;
         HorizontalLayout {
             padding-left: 12px; padding-right: 12px; spacing: 8px;
             Rectangle { width: 12px; height: 12px; y: (parent.height - self.height) / 2; border-radius: 6px; background: Shell.profile-colour; }
-            name := Text { width: parent.width - 44px; text: Shell.profile-name; color: Ink.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
+            name := Text { horizontal-stretch: 1; text: Shell.profile-name; color: Ink.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
+            if root.enabled: VerticalLayout { alignment: center; Glyph { name: "chevron-down"; colour: Ink.muted; } }
         }
     }
     popup := PopupWindow {
-        visible: root.open-popup;
-        width: 260px; height: min(360px, 80px + ProfilesView.switcher-rows.length * 56px);
+        // Opens under the button, right-aligned with it.
+        x: root.width - self.width; y: root.height + 6px;
+        width: 260px; height: min(360px, 66px + ProfilesView.switcher-rows.length * 52px);
         Rectangle {
             background: Ink.raised; border-width: 1px; border-color: Ink.line; border-radius: 8px;
             VerticalLayout {
                 padding: 8px; spacing: 4px;
                 for row in ProfilesView.switcher-rows: Pressable {
                     height: 48px;
-                    activate => { ProfilesView.switch-profile(row.id); root.open-popup = false; }
-                    Rectangle { background: root.hovered ? Ink.selected : transparent; border-radius: 6px;
+                    activate => { ProfilesView.switch-profile(row.id); popup.close(); }
+                    Rectangle { background: row.playing ? Ink.selected : transparent; border-radius: 6px;
                         HorizontalLayout {
                             padding: 8px; spacing: 10px;
                             Rectangle { width: 26px; height: 26px; border-radius: 13px; background: row.colour;
                                 Text { text: row.initial; color: Ink.on-accent; horizontal-alignment: center; vertical-alignment: center; font-weight: 700; }
                             }
-                            Text { text: row.name + (row.playing ? " · " + Locale.t("Playing now") : ""); color: Ink.text; vertical-alignment: center; }
+                            Text { text: row.name + (row.playing ? " · " + Locale.t("In use") : ""); color: Ink.text; vertical-alignment: center; }
                         }
                     }
                 }
                 Pressable {
                     height: 40px;
-                    activate => { root.open-popup = false; ProfilesView.manage-profiles(); }
-                    Rectangle { background: root.hovered ? Ink.selected : transparent; border-radius: 6px;
+                    activate => { popup.close(); ProfilesView.manage-profiles(); }
+                    Rectangle { border-radius: 6px;
                         Text { text: Locale.t("Manage profiles…"); color: Ink.link; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }

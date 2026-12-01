@@ -97,7 +97,8 @@ fn friendly_title(raw: &str) -> String {
         "build" => "Build",
         "play" => "Play",
         "shaders" => "Shaders",
-        "launcher" | "update" => "Launcher update",
+        "launcher" => "Launcher",
+        "update" => "Launcher update",
         "proton" => "Proton download",
         "backup" => "Backup",
         "restore" => "Restore",
@@ -153,6 +154,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
 
     let weak = window.as_weak();
     window.global::<LogsView>().on_select(move |key| {
+        if let Some(window) = weak.upgrade() {
+            window.global::<LogsView>().set_selected_key(key.clone());
+        }
         let path = std::path::PathBuf::from(key.to_string());
         let (filename, size, modified) = selection_metadata(&path);
         let weak = weak.clone();
@@ -304,6 +308,7 @@ mod tests {
             friendly_title("update-20261201-120000.log"),
             "Launcher update"
         );
+        assert_eq!(friendly_title("launcher-20261201-120000.log"), "Launcher");
         assert_eq!(friendly_title("backup-20261201-120000.log"), "Backup");
         assert_eq!(friendly_title("restore-20261201-120000.log"), "Restore");
         assert_eq!(friendly_title("mystery-20261201-120000.log"), "Log");

@@ -22,7 +22,13 @@ fn page_groups(section: &str) -> &'static [Group] {
     }
 }
 
-fn model_rows(catalog: &Catalog, values: &SettingsValues, section: &str) -> Vec<SettingRow> {
+/// `fsr4_ready`: the FSR 4 files are already built in, or every build includes them.
+fn model_rows(
+    catalog: &Catalog,
+    values: &SettingsValues,
+    section: &str,
+    fsr4_ready: bool,
+) -> Vec<SettingRow> {
     let advanced = section == "Advanced";
     catalog
         .setting
@@ -34,6 +40,7 @@ fn model_rows(catalog: &Catalog, values: &SettingsValues, section: &str) -> Vec<
                 .get(&s.key)
                 .cloned()
                 .unwrap_or_else(|| s.default.clone());
+            let changed = raw_value != s.default;
             let value = if s.kind == Kind::Choice {
                 s.choices
                     .iter()
@@ -44,7 +51,7 @@ fn model_rows(catalog: &Catalog, values: &SettingsValues, section: &str) -> Vec<
             } else {
                 raw_value
             };
-            let note = if s.needs.is_some() && value != s.default {
+            let note = if s.needs.is_some() && changed && !fsr4_ready {
                 "The FSR 4 files are downloaded on the next build."
             } else {
                 ""
@@ -95,7 +102,9 @@ fn model_rows(catalog: &Catalog, values: &SettingsValues, section: &str) -> Vec<
 }
 
 fn rows(ctx: &AppContext, profile: &Profile, section: &str) -> Vec<SettingRow> {
-    model_rows(&ctx.catalog, &profile.settings, section)
+    let fsr4_ready =
+        ctx.prefs.borrow().include_fsr4 || crate::flows::fsr4_files_present(&ctx.paths);
+    model_rows(&ctx.catalog, &profile.settings, section, fsr4_ready)
 }
 
 fn apply_edit(
@@ -444,6 +453,16 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
     });
     let pin_ctx = ctx.clone();
+    let fsr_ctx = ctx.clone();
+    let fsr_weak = window.as_weak();
+    view.on_include_fsr4_changed(move |include| {
+        fsr_ctx.prefs.borrow_mut().include_fsr4 = include;
+        let _ = fsr_ctx.save_prefs();
+        // The FSR 4 row's "downloaded on the next build" note depends on this.
+        if let Some(window) = fsr_weak.upgrade() {
+            set_rows(&window, &fsr_ctx);
+        }
+    });
     view.on_pin_change(move |enabled, sha| {
         pin_ctx.prefs.borrow_mut().pin = if enabled && !sha.is_empty() {
             Some(
@@ -750,6 +769,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let proton_label =
         crate::proton::latest_ge_detail(crate::proton::newest_ge_here(&ctx.paths).as_ref());
     view.set_proton_status(proton_label.into());
+    view.set_include_fsr4(ctx.prefs.borrow().include_fsr4);
     let (latest, others) =
         crate::proton::detect_besides_latest(&ctx.paths, &crate::proton::steam_home());
     view.set_proton_choice(
@@ -812,7 +832,7 @@ mod tests {
     fn curated_rows_follow_groups_and_default_edits_are_omitted() {
         let catalog = Catalog::builtin().unwrap();
         let mut values = SettingsValues::default();
-        let game = model_rows(&catalog, &values, "Game");
+        let game = model_rows(&catalog, &values, "Game", false);
         assert!(
             game.iter()
                 .any(|row| row.key == "CONSOLE" && row.value == "Series X")
@@ -835,7 +855,7 @@ mod tests {
         assert!(settings::validate(&catalog, "WINEPREFIX", "/tmp", true).is_err());
         settings::validate(&catalog, "CUSTOM", "ok", true).unwrap();
         values.advanced[0] = ("A".into(), "edited".into());
-        let rows = model_rows(&catalog, &values, "Advanced");
+        let rows = model_rows(&catalog, &values, "Advanced", false);
         assert_eq!(
             rows.iter()
                 .map(|row| row.key.to_string())
@@ -848,10 +868,35 @@ mod tests {
     #[test]
     fn model_rows_are_built_from_catalog_and_include_only_the_selected_groups() {
         let catalog = Catalog::builtin().unwrap();
-        let rows = model_rows(&catalog, &SettingsValues::default(), "Display and graphics");
+        let rows = model_rows(
+            &catalog,
+            &SettingsValues::default(),
+            "Display and graphics",
+            false,
+        );
         assert!(rows.iter().any(|row| row.key == "VICTORY_OUTPUT"));
         assert!(rows.iter().any(|row| row.key == "VICTORY_FULLSCREEN"));
         assert!(!rows.iter().any(|row| row.key == "CONSOLE"));
+    }
+
+    #[test]
+    fn the_fsr4_note_shows_only_when_on_and_the_files_are_not_coming() {
+        let catalog = Catalog::builtin().unwrap();
+        let note = |values: &SettingsValues, ready: bool| {
+            model_rows(&catalog, values, "Display and graphics", ready)
+                .into_iter()
+                .find(|row| row.key == "VICTORY_FSR_4K")
+                .unwrap()
+                .note
+                .to_string()
+        };
+        let off = SettingsValues::default();
+        assert_eq!(note(&off, false), "");
+        let mut on = SettingsValues::default();
+        on.curated
+            .insert("VICTORY_FSR_4K".into(), "performance".into());
+        assert!(!note(&on, false).is_empty());
+        assert_eq!(note(&on, true), "");
     }
 
     #[test]

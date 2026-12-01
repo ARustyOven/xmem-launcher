@@ -24,6 +24,8 @@ export global SetupView {
     // Why step 1 is skipped: portable, installed, or not running from an AppImage.
     in-out property <string> install-detail;
     in-out property <bool> msvc-license-accepted;
+    in-out property <bool> include-fsr4;
+    callback include-fsr4-changed(bool);
     callback msvc-license-changed(bool);
     callback read-msvc-license();
     in-out property <bool> portable-restart;
@@ -323,6 +325,15 @@ export component SetupPage inherits Rectangle {
                             HorizontalLayout { alignment: start; TextLink { label: "Read the licence"; activate => { SetupView.read-msvc-license(); } } }
                         }
                         VerticalLayout { alignment: center; Toggle { label: "Accept the Windows SDK licence"; checked: SetupView.msvc-license-accepted; toggled(value) => { SetupView.msvc-license-accepted = value; SetupView.msvc-license-changed(value); } } }
+                    } }
+                    Card { HorizontalLayout {
+                        padding-left: 22px; padding-right: 22px; padding-top: 16px; padding-bottom: 16px; spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 4px;
+                            Text { text: Locale.t("Include FSR 4"); color: Ink.text; font-size: 15px; font-weight: 600; }
+                            Text { text: Locale.t("Download AMD's FSR 4 files with every build, so 4K upscaling works without a rebuild."); color: Ink.muted; font-size: 14px; wrap: word-wrap; }
+                        }
+                        VerticalLayout { alignment: center; Toggle { label: "Include FSR 4"; checked: SetupView.include-fsr4; toggled(value) => { SetupView.include-fsr4 = value; SetupView.include-fsr4-changed(value); } } }
                     } }
                 }
 

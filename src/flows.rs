@@ -46,6 +46,14 @@ fn proton_dir_in(paths: &Paths, profile: &Profile, home: &std::path::Path) -> Re
     }
 }
 
+/// Whether the build already has the FSR 4 files (`setup.sh fsr4` fetched them into deps/fsr4).
+pub fn fsr4_files_present(paths: &Paths) -> bool {
+    paths
+        .source()
+        .join("deps/fsr4/amd_fidelityfx_upscaler_dx12.dll")
+        .is_file()
+}
+
 /// Whether the profile's settings need `setup.sh fsr4` (a setting with `needs = "fsr4"` away from its default).
 pub fn needs_fsr4(catalog: &Catalog, profile: &Profile) -> bool {
     catalog.setting.iter().any(|s| {
@@ -93,6 +101,24 @@ fn prepare_in(
     ProfileStore { paths }.activate(&profile.id, &run_conf)
 }
 
+/// The player's build choices from prefs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuildOptions {
+    /// Answer xwin's Windows SDK licence question (the player accepted it).
+    pub accept_msvc_license: bool,
+    /// Fetch the FSR 4 files whatever the profile's settings say.
+    pub include_fsr4: bool,
+}
+
+impl BuildOptions {
+    pub fn from_prefs(prefs: &crate::prefs::Prefs) -> Self {
+        Self {
+            accept_msvc_license: prefs.msvc_license_accepted,
+            include_fsr4: prefs.include_fsr4,
+        }
+    }
+}
+
 /// Update and the first build: clone or fetch → the pin or the branch head → checkout → prepare → setup.sh steps.
 pub fn build_job(
     paths: Paths,
@@ -101,7 +127,7 @@ pub fn build_job(
     catalog: Catalog,
     profile: Profile,
     toolchain: Box<dyn Toolchain>,
-    accept_msvc_license: bool,
+    options: BuildOptions,
 ) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
     move |job, sink, cancel| {
         sink.send(Event::Step {
@@ -122,8 +148,8 @@ pub fn build_job(
         prepare(&paths, &catalog, &profile)?;
         let request = BuildRequest {
             sha,
-            fsr4: needs_fsr4(&catalog, &profile),
-            accept_msvc_license,
+            fsr4: options.include_fsr4 || needs_fsr4(&catalog, &profile),
+            accept_msvc_license: options.accept_msvc_license,
         };
         builder::build(&paths, &request, toolchain.as_ref(), job, sink, cancel)
     }
@@ -268,7 +294,7 @@ mod tests {
             catalog,
             profile,
             toolchain,
-            false,
+            BuildOptions::default(),
         );
         let (sink, _) = EventSink::collecting();
         let outcome = job(JobId::next(), &sink, &CancelToken::new()).unwrap();

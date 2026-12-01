@@ -198,6 +198,11 @@ impl ProfileStore<'_> {
             &crate::jobs::CancelToken::new(),
         )?;
         crate::backups::verify_top_level(&backup.path, &["prefix", "data"])?;
+        // The backup holds the prefix and saves; keep the profile's own settings (name, game folder, Proton,
+        // run.conf choices) beside it, so nothing of the profile is lost.
+        let mut settings = backup.path.clone().into_os_string();
+        settings.push(".profile.json");
+        fs::copy(dir.json(), &settings).context("keep the profile's settings beside its backup")?;
         fs::remove_dir_all(&dir.root).with_context(|| format!("remove profile {}", id.as_str()))?;
         Ok(())
     }
@@ -252,7 +257,7 @@ impl ProfileStore<'_> {
         }
         fs::create_dir_all(dir.state())?;
         ensure_state_dirs(&dir)?;
-        let profile = Profile::new(id, "Player 1");
+        let profile = Profile::new(id, &crate::i18n::tf("Profile {n}", &[("n", "1")]));
         self.save(&profile)?;
         Ok(profile)
     }
@@ -416,10 +421,18 @@ mod store_tests {
         let home = TempHome::new();
         let store = store(&home);
         let first = store.ensure_default().unwrap();
-        assert_eq!(first.name, "Player 1");
+        assert_eq!(first.name, "Profile 1");
         assert!(store.delete(&first.id).is_err());
         let second = store.create("Second").unwrap();
         store.delete(&second.id).unwrap();
+        let kept = crate::backups::list(&home.paths, &second.id).unwrap();
+        let mut settings = kept[0].path.clone().into_os_string();
+        settings.push(".profile.json");
+        assert!(
+            fs::read_to_string(&settings)
+                .unwrap()
+                .contains("\"Second\"")
+        );
         assert!(!store.paths.profile(&second.id).root.exists());
         assert_eq!(
             crate::backups::list(&home.paths, &second.id).unwrap().len(),

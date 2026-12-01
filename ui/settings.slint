@@ -58,6 +58,8 @@ export global SettingsView {
     callback proton-install();
     callback source-save(string, string);
     callback pin-change(bool, string);
+    in-out property <bool> include-fsr4;
+    callback include-fsr4-changed(bool);
     callback channel-change(bool);
     callback language-change(string);
     callback check-updates(); callback update-launcher(); callback rollback-launcher(); callback toggle-steam(string); callback toggle-desktop(); callback show-changelog(); callback close-changelog(); callback check-on-start-change(bool);
@@ -180,15 +182,24 @@ component ProtonCard inherits Rectangle {
 component SourceCard inherits VerticalLayout {
     spacing: 12px;
     Card {
-        horizontal-stretch: 1; vertical-stretch: 0; height: parent.width < 400px ? 420px : 440px;
+        horizontal-stretch: 1; vertical-stretch: 0; height: parent.width < 400px ? 500px : 520px;
         VerticalLayout {
-            x: 0px; padding: 18px; padding-bottom: 28px; spacing: parent.width < 400px ? 10px : 14px; vertical-stretch: 0; height: parent.width < 400px ? 420px : 440px;
+            x: 0px; padding: 18px; padding-bottom: 28px; spacing: parent.width < 400px ? 10px : 14px; vertical-stretch: 0; height: parent.width < 400px ? 500px : 520px;
             VerticalLayout { height: 68px; vertical-stretch: 0; spacing: 6px; Text { height: 18px; vertical-stretch: 0; text: Locale.t("Repository"); color: Ink.text; font-size: 14px; font-weight: 600; } TextField { horizontal-stretch: 1; vertical-stretch: 0; text: SettingsView.repository; label: "Repository"; placeholder: "https://…"; edited(value) => { SettingsView.repository = value; SettingsView.source-edited = value != SettingsView.saved-repository || SettingsView.branch != SettingsView.saved-branch; } } }
             VerticalLayout { height: 68px; vertical-stretch: 0; spacing: 6px; Text { height: 18px; vertical-stretch: 0; text: Locale.t("Branch"); color: Ink.text; font-size: 14px; font-weight: 600; } TextField { horizontal-stretch: 1; vertical-stretch: 0; text: SettingsView.branch; label: "Branch"; placeholder: "main"; edited(value) => { SettingsView.branch = value; SettingsView.source-edited = SettingsView.repository != SettingsView.saved-repository || value != SettingsView.saved-branch; } } }
             Kicker { height: 18px; vertical-stretch: 0; text: Locale.t("Build source"); }
             RadioRow { height: 72px; vertical-stretch: 0; checked: !SettingsView.pin-enabled; title: "Follow the branch"; detail: "Use the newest commit on this branch"; selected => { SettingsView.pin-change(false, SettingsView.pin); } }
             RadioRow { height: 72px; vertical-stretch: 0; checked: SettingsView.pin-enabled; title: "Pin a commit"; detail: "Choose a commit from the branch history"; selected => { SettingsView.pin-change(true, SettingsView.pin); } }
             Select { horizontal-stretch: 1; vertical-stretch: 0; enabled: SettingsView.pin-enabled && SettingsView.history.length > 0; model: SettingsView.history; current-value: SettingsView.pin == "" && SettingsView.history.length > 0 ? SettingsView.history[0] : SettingsView.pin; selected(value) => { SettingsView.pin-change(true, value); } }
+            HorizontalLayout {
+                vertical-stretch: 0; spacing: 16px; padding-top: 6px;
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 3px; alignment: center;
+                    Text { text: Locale.t("Include FSR 4"); color: Ink.text; font-size: 15px; font-weight: 600; }
+                    Text { text: Locale.t("Download AMD's FSR 4 files with every build, so 4K upscaling works without a rebuild."); color: Ink.muted; font-size: 13px; wrap: word-wrap; }
+                }
+                VerticalLayout { alignment: center; Toggle { label: "Include FSR 4"; checked: SettingsView.include-fsr4; toggled(value) => { SettingsView.include-fsr4 = value; SettingsView.include-fsr4-changed(value); } } }
+            }
         }
     }
     if SettingsView.source-edited: Action { label: "Save source"; kind: ActionKind.secondary; activate => { SettingsView.source-save(SettingsView.repository, SettingsView.branch); } }
@@ -217,12 +228,13 @@ export component SettingsPage inherits Rectangle {
             Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Ink.line; }
             VerticalLayout {
                 padding-left: 14px; padding-right: 14px; padding-top: 22px; padding-bottom: 22px; spacing: 2px;
-                Kicker { text: SettingsView.profile-kicker; }
+                // Section headings line up with the item text and keep a gap above the first item.
+                HorizontalLayout { padding-left: 12px; padding-top: 6px; padding-bottom: 8px; Kicker { text: SettingsView.profile-kicker; } }
                 for item[index] in ["Game", "Display and graphics", "Performance", "Audio and controller", "Advanced"]: NavItem {
                     label: Locale.t(item); selected: SettingsView.section == item; activate => { SettingsView.select-section(item); }
                 }
-                Rectangle { height: 12px; }
-                Kicker { text: Locale.t("LAUNCHER"); }
+                Rectangle { height: 16px; }
+                HorizontalLayout { padding-left: 12px; padding-top: 6px; padding-bottom: 8px; Kicker { text: Locale.t("LAUNCHER"); } }
                 for item[index] in ["Proton and source", "Updates", "Storage", "Steam and desktop"]: NavItem {
                     label: Locale.t(item); selected: SettingsView.section == item; activate => { SettingsView.select-section(item); }
                 }

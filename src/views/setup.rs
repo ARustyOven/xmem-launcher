@@ -143,6 +143,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_install_choice_visible(install_choice_visible);
     view.set_install_detail(install_detail(&ctx.paths, &env).into());
     view.set_msvc_license_accepted(ctx.prefs.borrow().msvc_license_accepted);
+    view.set_include_fsr4(ctx.prefs.borrow().include_fsr4);
     view.set_game_dir(
         state
             .game_dir
@@ -497,12 +498,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         });
     }
     {
+        let fsr_ctx = ctx.clone();
         let ctx = ctx.clone();
         view.on_msvc_license_changed(move |accepted| {
             ctx.prefs.borrow_mut().msvc_license_accepted = accepted;
             let _ = ctx.save_prefs();
         });
         view.on_read_msvc_license(|| crate::desktop::open_url(crate::builder::MSVC_LICENSE_URL));
+        view.on_include_fsr4_changed(move |include| {
+            fsr_ctx.prefs.borrow_mut().include_fsr4 = include;
+            let _ = fsr_ctx.save_prefs();
+        });
     }
     {
         let weak = weak.clone();
@@ -561,6 +567,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 }
             };
             let prefs = ctx.prefs.borrow().clone();
+            let options = flows::BuildOptions::from_prefs(&prefs);
             let job = ctx.jobs.spawn(
                 JobKind::Build,
                 ctx.sink.clone(),
@@ -571,7 +578,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                     ctx.catalog.clone(),
                     profile,
                     Box::new(HostToolchain::from_env()),
-                    prefs.msvc_license_accepted,
+                    options,
                 ),
             );
             if let Some(job) = job {

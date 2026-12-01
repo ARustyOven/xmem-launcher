@@ -377,6 +377,7 @@ pub(crate) fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
         return;
     };
     let prefs = ctx.prefs.borrow().clone();
+    let options = flows::BuildOptions::from_prefs(&prefs);
     let paths = ctx.paths.clone();
     let catalog = ctx.catalog.clone();
     let started = ctx.jobs.spawn(
@@ -389,7 +390,7 @@ pub(crate) fn start_build(window: &AppWindow, ctx: &Rc<AppContext>) {
             catalog,
             profile,
             Box::new(HostToolchain::from_env()),
-            prefs.msvc_license_accepted,
+            options,
         ),
     );
     if started.is_some() {

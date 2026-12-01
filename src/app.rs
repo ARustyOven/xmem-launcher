@@ -34,7 +34,7 @@ impl AppContext {
         ProfileStore { paths: &self.paths }
     }
 
-    /// The profile in prefs, or the default one (created as "Player 1" when there is none).
+    /// The profile in prefs, or the default one (created as "Profile 1" when there is none).
     pub fn active_profile(&self) -> Result<Profile> {
         let store = self.profiles();
         let id = self.prefs.borrow().active_profile.clone();
@@ -240,7 +240,11 @@ pub fn screenshot(
     if let Some(demo) = demo {
         match demo {
             "build" | "failed" => {
-                anyhow::ensure!(page == Page::Launch, "build demos are only for launch")
+                // On launch they show the progress page; elsewhere, the header's button back to it.
+                anyhow::ensure!(
+                    matches!(page, Page::Launch | Page::Home | Page::Settings),
+                    "build demos are for launch, home or settings"
+                )
             }
             "update" => anyhow::ensure!(page == Page::Home, "the update demo is only for home"),
             "controller" => {

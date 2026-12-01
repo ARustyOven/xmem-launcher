@@ -7,5 +7,10 @@ export global Shell {
     in property <color> profile-colour: #ff3d9a;
     // The launcher's own update, when one is offered (empty: none).
     in property <string> launcher-update;
+    // The running (or just failed) build, shader or play job, for the header button back to its progress.
+    // Empty: nothing to show.
+    in property <string> job-label;
+    in property <float> job-progress;
+    in property <bool> job-failed;
     callback navigate(Page);
 }
