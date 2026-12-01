@@ -86,7 +86,15 @@ pub fn run(software_renderer: bool) -> Result<()> {
     let needs_setup =
         !prefs.set_up || paths::needs_install_choice(&paths, &|n| std::env::var_os(n));
     let window = AppWindow::new().context("make the launcher window")?;
+    let _ctx = build(&window, paths, prefs)?;
+    window
+        .global::<Shell>()
+        .set_page(if needs_setup { Page::Setup } else { Page::Home });
+    window.run().context("run the launcher window")
+}
 
+/// Everything the window needs before it shows: Locale, the context, the header, every view's `install`.
+fn build(window: &AppWindow, paths: Paths, prefs: Prefs) -> Result<Rc<AppContext>> {
     let locale = window.global::<Locale>();
     locale.set_language(prefs.language.clone().unwrap_or_default().into());
     locale.on_lookup(|language, source| crate::i18n::lookup(&language, &source).into());
@@ -112,18 +120,114 @@ pub fn run(software_renderer: bool) -> Result<()> {
         Err(e) => eprintln!("no profile: {e:#}"),
     }
 
-    views::setup::install(&window, &ctx);
-    views::home::install(&window, &ctx);
-    views::launch::install(&window, &ctx);
-    views::settings::install(&window, &ctx);
-    views::storage::install(&window, &ctx);
-    views::profiles::install(&window, &ctx);
-    views::logs::install(&window, &ctx);
+    views::setup::install(window, &ctx);
+    views::home::install(window, &ctx);
+    views::launch::install(window, &ctx);
+    views::settings::install(window, &ctx);
+    views::storage::install(window, &ctx);
+    views::profiles::install(window, &ctx);
+    views::logs::install(window, &ctx);
+    Ok(ctx)
+}
 
-    window
-        .global::<Shell>()
-        .set_page(if needs_setup { Page::Setup } else { Page::Home });
-    window.run().context("run the launcher window")
+/// The page names `--screenshot` takes.
+pub fn page_named(name: &str) -> Option<Page> {
+    Some(match name {
+        "home" => Page::Home,
+        "settings" => Page::Settings,
+        "profiles" => Page::Profiles,
+        "logs" => Page::Logs,
+        "setup" => Page::Setup,
+        "launch" => Page::Launch,
+        _ => return None,
+    })
+}
+
+/// `--screenshot <page> <file.png> [WIDTHxHEIGHT]`: renders one page off screen with Slint's software renderer
+/// and writes a PNG. No window opens and the display is not touched. Uses the same data root as a normal start
+/// (point `XMEM_LAUNCHER_HOME` at a throwaway folder for review shots); takes no instance lock.
+pub fn screenshot(page: &str, out: &std::path::Path, size: (u32, u32)) -> Result<()> {
+    use slint::Rgb8Pixel;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter};
+
+    struct Offscreen(Rc<MinimalSoftwareWindow>);
+    impl Platform for Offscreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    let page = page_named(page).with_context(|| format!("no page called {page}"))?;
+    let (width, height) = size;
+    let surface = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(surface.clone())))
+        .map_err(|e| anyhow::anyhow!("set the off-screen platform: {e}"))?;
+    surface.set_size(slint::PhysicalSize::new(width, height));
+
+    let paths = paths::current()?;
+    let prefs = Prefs::load_or_default(&paths);
+    let window = AppWindow::new().context("make the launcher window")?;
+    let _ctx = build(&window, paths, prefs)?;
+    window.global::<Shell>().set_page(page);
+    window.show().context("show the off-screen window")?;
+    slint::platform::update_timers_and_animations();
+
+    let mut pixels = vec![Rgb8Pixel::default(); (width * height) as usize];
+    surface.request_redraw();
+    surface.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, width as usize);
+    });
+    let rgb: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+    crate::fsx::write_atomic(out, &png(width, height, &rgb)?)?;
+    println!("{}", out.display());
+    Ok(())
+}
+
+/// A minimal RGB8 PNG encoder (flate2 for the zlib stream).
+fn png(width: u32, height: u32, rgb: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Write;
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in bytes {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xedb8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let sum = crc(&out[start..]);
+        out.extend_from_slice(&sum.to_be_bytes());
+    }
+    let row = width as usize * 3;
+    anyhow::ensure!(rgb.len() == row * height as usize, "pixel buffer size");
+    let mut raw = Vec::with_capacity((row + 1) * height as usize);
+    for line in rgb.chunks(row) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(&raw)?;
+    let idat = z.finish()?;
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &idat);
+    chunk(&mut out, b"IEND", &[]);
+    Ok(out)
 }
 
 /// `--self-check`: everything the launcher loads at start, without a window.
@@ -137,6 +241,14 @@ pub fn self_check() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn png_header_and_size_check() {
+        let png = super::png(2, 1, &[255, 0, 0, 0, 255, 0]).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(&png[12..16], b"IHDR");
+        assert!(super::png(2, 2, &[0; 6]).is_err());
+    }
+
     #[test]
     fn colours() {
         assert_eq!(
