@@ -396,5 +396,10 @@
   "Choose a Proton folder": "Elige una carpeta de Proton",
   "{name} copy": "copia de {name}",
   "Nothing is running.": "No hay nada en ejecución.",
-  "The previous build is still available.": "La compilación anterior sigue disponible."
+  "The previous build is still available.": "La compilación anterior sigue disponible.",
+  "Open folder": "Abrir carpeta",
+  "Copy path": "Copiar ruta",
+  "Could not open folder: {error}": "No se pudo abrir la carpeta: {error}",
+  "Path copied.": "Ruta copiada.",
+  "Could not copy path: {error}": "No se pudo copiar la ruta: {error}"
 }

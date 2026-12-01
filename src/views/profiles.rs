@@ -29,6 +29,7 @@ struct ProfileModel {
 struct BackupModel {
     path: PathBuf,
     when: String,
+    date: String,
     what: String,
     size: String,
 }
@@ -97,11 +98,8 @@ fn format_local_time(epoch: i64) -> String {
 fn row_from_backup(backup: &Backup) -> BackupModel {
     BackupModel {
         path: backup.path.clone(),
-        when: format!(
-            "{} · {}",
-            crate::i18n::relative_time(backup.created),
-            format_local_time(backup.created)
-        ),
+        when: crate::i18n::relative_time(backup.created),
+        date: format_local_time(backup.created),
         what: match backup.kind {
             BackupKind::Full => player_message("Prefix and saves"),
             BackupKind::Saves => player_message("Saves only"),
@@ -151,6 +149,7 @@ fn slint_backups(rows: &[BackupModel]) -> ModelRc<BackupRow> {
             .map(|row| BackupRow {
                 path: row.path.to_string_lossy().into_owned().into(),
                 when: row.when.clone().into(),
+                date: row.date.clone().into(),
                 what: crate::i18n::t(&row.what).into(),
                 size: row.size.clone().into(),
             })
