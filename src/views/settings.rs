@@ -133,10 +133,43 @@ fn apply_edit(
     Ok(())
 }
 
+fn proton_row(install: &crate::proton::ProtonInstall) -> ProtonRow {
+    let detail = match install.origin {
+        crate::proton::ProtonOrigin::Managed => crate::i18n::t("Downloaded by the launcher"),
+        crate::proton::ProtonOrigin::CompatTool => install.ge.map_or_else(
+            || crate::i18n::t("Steam compatibility tool"),
+            |version| {
+                crate::i18n::tf(
+                    "{version} · Steam compatibility tool",
+                    &[("version", &version.name())],
+                )
+            },
+        ),
+        crate::proton::ProtonOrigin::SteamApp => install.ge.map_or_else(
+            || crate::i18n::t("Steam Proton"),
+            |version| crate::i18n::tf("{version} · Steam", &[("version", &version.name())]),
+        ),
+    };
+    ProtonRow {
+        path: install.path.to_string_lossy().into_owned().into(),
+        label: install.name.clone().into(),
+        detail: detail.into(),
+        warning: if install.warns() {
+            crate::i18n::t(
+                "Not GE-Proton11-15 or newer: it may lack the wineserver fixes VIctory needs.",
+            )
+            .into()
+        } else {
+            "".into()
+        },
+    }
+}
+
 fn set_rows(window: &AppWindow, ctx: &AppContext) {
     if let Ok(profile) = ctx.active_profile() {
         let view = window.global::<SettingsView>();
         view.set_profile_name(profile.name.clone().into());
+        view.set_profile_kicker(profile.name.to_uppercase().into());
         let section = view.get_section();
         view.set_rows(ModelRc::new(VecModel::from(rows(
             ctx,
@@ -233,13 +266,15 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 add_ctx.profiles().save(&profile)
             })();
             let saved = result.is_ok();
-            window.global::<SettingsView>().set_message(
-                result
-                    .err()
-                    .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()))
-                    .into(),
-            );
+            let view = window.global::<SettingsView>();
+            let error = result
+                .err()
+                .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()));
+            view.set_message(error.clone().into());
+            view.set_advanced_error(error.into());
+            view.set_advanced_error_index(-1);
             if saved {
+                view.set_advanced_error("".into());
                 set_rows(&window, &add_ctx);
             }
         }
@@ -261,13 +296,15 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 edit_ctx.profiles().save(&profile)
             })();
             let saved = result.is_ok();
-            window.global::<SettingsView>().set_message(
-                result
-                    .err()
-                    .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()))
-                    .into(),
-            );
+            let view = window.global::<SettingsView>();
+            let error = result
+                .err()
+                .map_or_else(String::new, |e| crate::i18n::t(&e.to_string()));
+            view.set_message(error.clone().into());
+            view.set_advanced_error(error.into());
+            view.set_advanced_error_index(if saved { -1 } else { index });
             if saved {
+                view.set_advanced_error("".into());
                 set_rows(&window, &edit_ctx);
             }
         }
@@ -282,6 +319,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 profile.settings.advanced.remove(index as usize);
                 let _ = remove_ctx.profiles().save(&profile);
             }
+            let view = window.global::<SettingsView>();
+            view.set_advanced_error("".into());
+            view.set_advanced_error_index(-1);
             set_rows(&window, &remove_ctx);
         }
     });
@@ -390,6 +430,12 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         };
         drop(prefs);
         let _ = source_ctx.save_prefs();
+        if let Some(w) = source_ctx.window.upgrade() {
+            let view = w.global::<SettingsView>();
+            view.set_saved_repository(url);
+            view.set_saved_branch(branch);
+            view.set_source_edited(false);
+        }
     });
     let pin_ctx = ctx.clone();
     view.on_pin_change(move |enabled, sha| {
@@ -671,6 +717,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     view.set_check_on_start(prefs.check_on_start);
     view.set_language(prefs.language.clone().unwrap_or_default().into());
     drop(prefs);
+    view.set_saved_repository(view.get_repository());
+    view.set_saved_branch(view.get_branch());
+    view.set_source_edited(false);
+    view.set_launcher_version(env!("CARGO_PKG_VERSION").into());
     let appimage = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute());
@@ -685,14 +735,14 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         std::path::PathBuf::from(old).is_file()
     }));
     refresh_steam(window, ctx);
-    let proton_label = match ctx.active_profile().map(|p| p.proton) {
-        Ok(ProtonChoice::LatestGe) => crate::i18n::t("Latest GE-Proton is selected."),
-        Ok(ProtonChoice::Path { path }) => crate::i18n::tf(
-            "{path} is selected.",
-            &[("path", &path.display().to_string())],
-        ),
-        Err(_) => crate::i18n::t("Choose a Proton for this profile."),
-    };
+    let proton_label = crate::proton::newest_managed(&ctx.paths)
+        .map(|install| {
+            crate::i18n::tf(
+                "{version} · Downloaded by the launcher",
+                &[("version", &install.name)],
+            )
+        })
+        .unwrap_or_else(|| crate::i18n::t("No GE-Proton installed"));
     view.set_proton_status(proton_label.into());
     view.set_proton_choice(
         match ctx.active_profile().map(|p| p.proton) {
@@ -707,22 +757,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         .unwrap_or_default();
     let detected: Vec<ProtonRow> = crate::proton::detect(&ctx.paths, &home)
         .into_iter()
-        .map(|p| {
-            let origin = crate::i18n::t(match p.origin {
-                    crate::proton::ProtonOrigin::Managed => "Launcher",
-                    crate::proton::ProtonOrigin::CompatTool => "Steam compatibility tool",
-                    crate::proton::ProtonOrigin::SteamApp => "Steam",
-                });
-            ProtonRow {
-                path: p.path.to_string_lossy().into_owned().into(),
-                label: crate::i18n::tf("{name} · {origin}", &[("name", &p.name), ("origin", &origin)]).into(),
-                warning: if p.warns() {
-                    crate::i18n::t("Not GE-Proton 11-15 or newer: it may lack the wineserver fixes VIctory needs.").into()
-                } else {
-                    "".into()
-                },
-            }
-        })
+        .map(|p| proton_row(&p))
         .collect();
     view.set_protons(ModelRc::new(VecModel::from(detected)));
     // The history is intentionally read on the UI thread as required by the screen contract.
@@ -810,5 +845,37 @@ mod tests {
         let reserved = settings::validate(&catalog, "WINEPREFIX", "/tmp/prefix", true).unwrap_err();
         assert_eq!(format!("{bad_name:?}"), "NotAName");
         assert_eq!(format!("{reserved:?}"), "Reserved");
+    }
+
+    #[test]
+    fn proton_rows_show_detected_versions_and_warn_for_unsupported_tools() {
+        crate::i18n::set_language("en");
+        let path = std::path::PathBuf::from("/tmp/GE-Proton11-15");
+        let steam = crate::proton::ProtonInstall {
+            name: "Proton-GE Latest".into(),
+            path: path.clone(),
+            origin: crate::proton::ProtonOrigin::CompatTool,
+            ge: Some(crate::proton::GeVersion {
+                major: 11,
+                minor: 15,
+            }),
+        };
+        let steam_row = proton_row(&steam);
+        assert_eq!(steam_row.label, "Proton-GE Latest");
+        assert_eq!(
+            steam_row.detail,
+            "GE-Proton11-15 · Steam compatibility tool"
+        );
+        assert_eq!(steam_row.warning, "");
+
+        let old = crate::proton::ProtonInstall {
+            name: "Proton-CachyOS".into(),
+            path,
+            origin: crate::proton::ProtonOrigin::CompatTool,
+            ge: None,
+        };
+        let old_row = proton_row(&old);
+        assert_eq!(old_row.detail, "Steam compatibility tool");
+        assert!(old_row.warning.contains("GE-Proton11-15"));
     }
 }

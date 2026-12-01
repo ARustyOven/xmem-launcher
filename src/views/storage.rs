@@ -11,6 +11,18 @@ fn size(bytes: u64) -> String {
     crate::i18n::format_bytes(bytes)
 }
 
+fn localized_label(label: &str) -> String {
+    label.split_once(" · ").map_or_else(
+        || crate::i18n::t(label),
+        |(name, profile)| {
+            crate::i18n::tf(
+                "{name} · {profile}",
+                &[("name", &crate::i18n::t(name)), ("profile", profile)],
+            )
+        },
+    )
+}
+
 fn refresh(
     weak: slint::Weak<AppWindow>,
     paths: crate::paths::Paths,
@@ -33,9 +45,9 @@ fn refresh(
                         .enumerate()
                         .map(|(index, row)| StorageRow {
                             key: format!("r{index}").into(),
-                            label: row.label.clone().into(),
+                            label: localized_label(&row.label).into(),
                             size: size(row.bytes).into(),
-                            note: row.note.clone().into(),
+                            note: crate::i18n::t(&row.note).into(),
                             removable: row.removable,
                         })
                         .collect();
@@ -188,4 +200,19 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         }
     });
     refresh(window.as_weak(), paths, cached);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_labels_translate_categories_and_keep_profile_names() {
+        crate::i18n::set_language("pt-BR");
+        assert_eq!(
+            localized_label("Shader caches · Couch"),
+            "Caches de shaders · Couch"
+        );
+        assert_eq!(localized_label("Downloads"), "Downloads");
+    }
 }
