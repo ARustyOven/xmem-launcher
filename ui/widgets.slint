@@ -270,6 +270,10 @@ export component TextField inherits Rectangle {
     in property <InputType> input-type: InputType.text;
     callback edited(string);
     callback accepted(string);
+    // The text the player settled on: Enter, or leaving the field after changing it. Settings save on this rather
+    // than on every keystroke.
+    callback committed(string);
+    property <bool> dirty;
     height: 44px; background: Ink.well; border-width: (root.focused || field.has-focus) ? 2px : 1px; border-color: root.error ? Ink.warn : (root.focused || field.has-focus) ? Ink.accent : Ink.line; border-radius: 6px;
     accessible-role: text-input; accessible-label: Locale.t(root.label);
     field := TextInput { accessible-role: AccessibleRole.none;
@@ -277,8 +281,9 @@ export component TextField inherits Rectangle {
         text: root.text; color: root.enabled ? Ink.text : Ink.disabled; font-size: 15px; vertical-alignment: center;
         input-type: root.input-type;
         selection-background-color: Ink.selected; selection-foreground-color: Ink.text;
-        edited => { root.text = self.text; root.edited(self.text); }
-        accepted => { root.accepted(self.text); }
+        edited => { root.text = self.text; root.dirty = true; root.edited(self.text); }
+        accepted => { root.accepted(self.text); if root.dirty { root.dirty = false; root.committed(self.text); } }
+        changed has-focus => { if !self.has-focus && root.dirty { root.dirty = false; root.committed(self.text); } }
     }
     if root.text == "" && root.placeholder != "": Text {
         x: 12px; width: parent.width - 24px; height: parent.height; text: Locale.t(root.placeholder);

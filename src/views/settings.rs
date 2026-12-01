@@ -180,17 +180,34 @@ fn proton_rows(installs: &[crate::proton::ProtonInstall]) -> Vec<ProtonRow> {
     installs.iter().map(proton_row).collect()
 }
 
+/// Shows `rows`, changing only the rows that differ when the page has the same rows, so the field being typed in
+/// (or the one just clicked) is not recreated and keeps its focus.
+fn update_rows(view: &SettingsView, rows: Vec<SettingRow>) {
+    use slint::Model;
+    let current = view.get_rows();
+    if current.row_count() == rows.len()
+        && rows
+            .iter()
+            .enumerate()
+            .all(|(i, row)| current.row_data(i).is_some_and(|old| old.key == row.key))
+    {
+        for (i, row) in rows.into_iter().enumerate() {
+            if current.row_data(i).as_ref() != Some(&row) {
+                current.set_row_data(i, row);
+            }
+        }
+    } else {
+        view.set_rows(ModelRc::new(VecModel::from(rows)));
+    }
+}
+
 fn set_rows(window: &AppWindow, ctx: &AppContext) {
     if let Ok(profile) = ctx.active_profile() {
         let view = window.global::<SettingsView>();
         view.set_profile_name(profile.name.clone().into());
         view.set_profile_kicker(profile.name.to_uppercase().into());
         let section = view.get_section();
-        view.set_rows(ModelRc::new(VecModel::from(rows(
-            ctx,
-            &profile,
-            section.as_ref(),
-        ))));
+        update_rows(&view, rows(ctx, &profile, section.as_ref()));
     }
 }
 

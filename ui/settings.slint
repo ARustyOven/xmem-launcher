@@ -120,20 +120,20 @@ component SettingControl inherits Rectangle {
     }
     if setting-data.kind == "int": NumberField {
         width: 220px; text: setting-data.value; label: setting-data.label; placeholder: ""; error: setting-data.error != "";
-        edited(value) => { SettingsView.edit-setting(setting-data.key, value); }
+        committed(value) => { SettingsView.edit-setting(setting-data.key, value); }
     }
     if setting-data.kind == "resolution": TextField {
         width: 220px; text: setting-data.value; label: setting-data.label; placeholder: "The screen's size"; error: setting-data.error != "";
-        edited(value) => { SettingsView.edit-setting(setting-data.key, value); }
+        committed(value) => { SettingsView.edit-setting(setting-data.key, value); }
     }
     if setting-data.kind == "text": TextField {
         width: 220px; text: setting-data.value; label: setting-data.label; placeholder: ""; error: setting-data.error != "";
-        edited(value) => { SettingsView.edit-setting(setting-data.key, value); }
+        committed(value) => { SettingsView.edit-setting(setting-data.key, value); }
     }
     if setting-data.kind == "advanced": HorizontalLayout {
         spacing: 8px;
-        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.key; label: "Key"; placeholder: "KEY"; error: setting-data.error != ""; edited(value) => { SettingsView.advanced-edit(index, value, setting-data.value); } }
-        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.value; label: "Value"; placeholder: "VALUE"; edited(value) => { SettingsView.advanced-edit(index, setting-data.key, value); } }
+        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.key; label: "Key"; placeholder: "KEY"; error: setting-data.error != ""; committed(value) => { SettingsView.advanced-edit(index, value, setting-data.value); } }
+        TextField { horizontal-stretch: 1; min-width: 80px; text: setting-data.value; label: "Value"; placeholder: "VALUE"; committed(value) => { SettingsView.advanced-edit(index, setting-data.key, value); } }
         IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } }
     }
 }
@@ -328,8 +328,8 @@ export component SettingsPage inherits Rectangle {
                                 HorizontalLayout {
                                     padding-left: Ink.row-padding-x; padding-right: Ink.row-padding-x; padding-top: Ink.row-padding-y; padding-bottom: SettingsView.advanced-error-index == index ? 6px : Ink.row-padding-y;
                                     spacing: 8px;
-                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, value, row.value); } }
-                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; edited(value) => { SettingsView.advanced-edit(index, row.key, value); } }
+                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.key; label: "Key"; placeholder: "KEY"; error: SettingsView.advanced-error-index == index; committed(value) => { SettingsView.advanced-edit(index, value, row.value); } }
+                                    TextField { horizontal-stretch: 1; min-width: 80px; text: row.value; label: "Value"; placeholder: "VALUE"; error: SettingsView.advanced-error-index == index; committed(value) => { SettingsView.advanced-edit(index, row.key, value); } }
                                     HorizontalLayout { width: 140px; alignment: end; VerticalLayout { alignment: center; IconButton { label: "Remove"; activate => { SettingsView.advanced-remove(index); } } } }
                                 }
                                 if SettingsView.advanced-error-index == index: HorizontalLayout {
