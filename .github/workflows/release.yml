@@ -19,6 +19,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -97,8 +101,20 @@ jobs:
         run: |
           rustup toolchain install 1.98.1 --profile minimal
           rustup component add --toolchain 1.98.1 rustfmt clippy
+      - name: Restore the cargo cache from main
+        # CI's release-build job saves it on main; a tag's own cache would not be seen by the next tag.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-release-${{ runner.os }}-rust-1.98.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-release-${{ runner.os }}-rust-1.98.1-
       - name: Test before releasing
-        run: cargo test --locked
+        # The release profile, so the AppImage build reuses this compile.
+        run: cargo test --release --locked
       - name: Build AppImage
         env:
           APPIMAGE_OUT: ${{ runner.temp }}/xmem-release

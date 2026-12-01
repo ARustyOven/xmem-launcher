@@ -5,7 +5,11 @@ Two workflows run in GitHub Actions:
 - **CI** (`.github/workflows/ci.yml`) runs `cargo fmt --check`, Clippy, the tests and the translation check on every
   pull request and every push to `main`.
 - **Release** (`.github/workflows/release.yml`) builds the AppImage, creates the tag and publishes the GitHub
-  Release. It runs the tests again first.
+  Release. It runs the tests again first, in the release profile, so the AppImage build reuses that compile.
+
+Both cache the cargo registry and `target/` with `actions/cache`. A release run only restores: CI's `release-build`
+job saves the release-profile cache on `main`, because a tag's own cache is invisible to the next tag. A release
+right after a push to `main` is quickest once that job has finished.
 
 ## Stable releases
 
@@ -38,6 +42,9 @@ openssl ec -in release-private.pem -pubout -out release-public.pem
 Store the complete PEM contents of `release-private.pem` in the repository Actions secret named
 `RELEASE_SIGNING_KEY`. The workflow signs the exact bytes of `SHA256SUMS` with ECDSA/SHA-256 and publishes the
 base64-encoded DER signature as `SHA256SUMS.sig`. If the secret is absent, the release is published unsigned.
+
+The current key's private half is in 1Password (Private vault, "xmem Launcher release signing key (P-256)"); v0.1.1
+is the first release signed with it, so v0.1.0 installs must be updated by hand once.
 
 Add the public key to `assets/keys/release_keys.json`. The file is a list of base64-encoded DER
 (SubjectPublicKeyInfo) P-256 public keys; the updater accepts a release signed by any of them:

@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -35,6 +39,16 @@ jobs:
         run: |
           rustup toolchain install 1.98.1 --profile minimal
           rustup component add --toolchain 1.98.1 rustfmt clippy
+      - name: Restore the cargo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-debug-${{ runner.os }}-rust-1.98.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-debug-${{ runner.os }}-rust-1.98.1-
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
@@ -43,3 +57,41 @@ jobs:
         run: cargo test --locked
       - name: Check translations
         run: cargo test --locked -- --ignored missing_translations
+
+  release-build:
+    # Keeps a release-profile cache on main: release runs (tags and nightlies) restore it, and only caches saved on
+    # the default branch are visible to them.
+    name: Release build cache
+    if: github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Slint and gilrs build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential pkg-config libudev-dev libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxrender-dev libxfixes-dev libxext-dev \
+            libegl1-mesa-dev libgl1-mesa-dev
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal
+      - name: Restore the cargo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-release-${{ runner.os }}-rust-1.98.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-release-${{ runner.os }}-rust-1.98.1-
+      - name: Build and test the release profile
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked
