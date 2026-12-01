@@ -30,6 +30,7 @@ tar = "0.4"
 slint = { workspace = true }
 libc = "0.2"
 launcher-ui = { path = "ui" }
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
