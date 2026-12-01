@@ -85,9 +85,9 @@ fn update(window: &AppWindow, ctx: &AppContext) {
             let missing = flows::missing_game_files(dir);
             ui.set_game_warning(!missing.is_empty());
             ui.set_game_status(shared(if missing.is_empty() {
-                dir.display().to_string()
+                short_path(dir)
             } else {
-                format!("{} · missing {}", dir.display(), missing.join(", "))
+                format!("{} · missing {}", short_path(dir), missing.join(", "))
             }));
         }
         None => {
@@ -142,6 +142,8 @@ fn update(window: &AppWindow, ctx: &AppContext) {
 fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
     let paths = ctx.paths.clone();
     let upstream = ctx.prefs.borrow().upstream.clone();
+    let branch = upstream.branch.clone();
+    let repo = repository_label(&upstream.url);
     let pinned = ctx.prefs.borrow().pin.is_some();
     std::thread::spawn(move || {
         let result = Source {
@@ -190,16 +192,75 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
                     let count = state.behind.len();
                     ui.set_feed_heading(shared(count.to_string()));
                     ui.set_feed_note(shared(if pinned {
-                        "Pinned commit"
+                        format!("{repo} · pinned")
                     } else {
-                        "Upstream · main"
+                        format!("{repo} · {branch} · checked just now")
                     }));
+                    ui.set_update_target(shared(
+                        state
+                            .behind
+                            .first()
+                            .map(|commit| commit.short())
+                            .unwrap_or(""),
+                    ));
                 }
                 Err(_) => ui.set_feed_error(shared("Could not check for new commits")),
             }
         });
     });
 }
+fn repository_label(url: &str) -> String {
+    let trimmed = url.trim_end_matches('/').trim_end_matches(".git");
+    if let Some((host, path)) = trimmed.split_once("://") {
+        let _ = host;
+        return path.split('/').skip(1).collect::<Vec<_>>().join("/");
+    }
+    if let Some((_, path)) = trimmed.split_once(':')
+        && !path.starts_with('/')
+    {
+        return path.to_owned();
+    }
+    trimmed
+        .rsplit('/')
+        .take(2)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub(super) fn short_path(path: &std::path::Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    short_path_with_home(path, home.as_deref())
+}
+
+fn short_path_with_home(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    let mut text = home
+        .and_then(|home| {
+            path.strip_prefix(home)
+                .ok()
+                .map(|rest| format!("~/{}", rest.display()))
+        })
+        .unwrap_or_else(|| path.display().to_string());
+    const MAX: usize = 42;
+    if text.chars().count() > MAX {
+        let left = 20;
+        let right = MAX - left - 1;
+        let start = text.chars().take(left).collect::<String>();
+        let end = text
+            .chars()
+            .rev()
+            .take(right)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect::<String>();
+        text = format!("{start}…{end}");
+    }
+    text
+}
+
 fn feed_row(c: &Commit, installed: bool) -> FeedRow {
     FeedRow {
         sha: shared(c.short()),
@@ -383,5 +444,29 @@ pub fn relative_time(unix: i64) -> String {
         format!("{} days ago", seconds / 86_400)
     } else {
         format!("{} months ago", seconds / 2_592_000)
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::short_path_with_home;
+    use std::path::Path;
+
+    #[test]
+    fn paths_use_home_prefix_and_elide_the_middle() {
+        assert_eq!(
+            short_path_with_home(
+                Path::new("/home/player/Games/dump"),
+                Some(Path::new("/home/player"))
+            ),
+            "~/Games/dump"
+        );
+        let long = short_path_with_home(
+            Path::new("/home/player/Games/very/deep/folder/with/a/long/path/to/file"),
+            Some(Path::new("/home/player")),
+        );
+        assert!(long.starts_with("~/Games/very/deep/"));
+        assert!(long.contains('…'));
+        assert!(long.ends_with("/path/to/file"));
     }
 }

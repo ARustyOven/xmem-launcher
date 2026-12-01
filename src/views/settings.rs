@@ -398,9 +398,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         move |event| {
             if let Some(window) = weak.upgrade() {
                 if let Event::Line { text, .. } = event {
-                    window
-                        .global::<SettingsView>()
-                        .set_update_status(text.into());
+                    let view = window.global::<SettingsView>();
+                    view.set_update_status(text.clone().into());
+                    view.set_download_available(text.ends_with(" is available."));
                 }
                 if let Event::Progress { done, total, .. } = event {
                     let percent = if *total == 0 {
@@ -520,5 +520,23 @@ mod tests {
             ["A", "B"]
         );
         assert_eq!(rows[0].value, "edited");
+    }
+
+    #[test]
+    fn model_rows_are_built_from_catalog_and_include_only_the_selected_groups() {
+        let catalog = Catalog::builtin().unwrap();
+        let rows = model_rows(&catalog, &SettingsValues::default(), "Display and graphics");
+        assert!(rows.iter().any(|row| row.key == "VICTORY_OUTPUT"));
+        assert!(rows.iter().any(|row| row.key == "VICTORY_FULLSCREEN"));
+        assert!(!rows.iter().any(|row| row.key == "CONSOLE"));
+    }
+
+    #[test]
+    fn advanced_validation_errors_remain_player_readable() {
+        let catalog = Catalog::builtin().unwrap();
+        let bad_name = settings::validate(&catalog, "bad-name", "1", true).unwrap_err();
+        let reserved = settings::validate(&catalog, "WINEPREFIX", "/tmp/prefix", true).unwrap_err();
+        assert_eq!(format!("{bad_name:?}"), "NotAName");
+        assert_eq!(format!("{reserved:?}"), "Reserved");
     }
 }
