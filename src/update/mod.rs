@@ -457,13 +457,14 @@ fn get_bytes(agent: &ureq::Agent, url: &str, max: u64) -> Result<Vec<u8>> {
 }
 
 fn self_check(candidate: &Path) -> Result<()> {
-    let mut child = Command::new(candidate)
+    let mut command = Command::new(candidate);
+    command
         .arg("--self-check")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("start AppImage self-check")?;
+        .stderr(Stdio::null());
+    let mut child =
+        crate::fsx::spawn_retrying(&mut command).context("start AppImage self-check")?;
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait()? {
