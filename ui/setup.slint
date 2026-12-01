@@ -1,12 +1,310 @@
-// The first-run wizard: install or portable, game files, Proton, build tools, first build.
-// Owned by wave task 2A. Keep `SetupView` and `SetupPage` (main.slint imports them); add what the page needs.
-import { Ink, Locale, PagePlaceholder } from "widgets.slint";
+// First-run setup wizard. Keep SetupView and SetupPage: main.slint exports both.
+import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable } from "widgets.slint";
 
 export global SetupView {
-    in property <bool> ready;
+    in-out property <int> step: 1;
+    in-out property <string> game-dir;
+    in-out property <bool> exe-found;
+    in-out property <bool> shaders-found;
+    in-out property <[string]> proton-options;
+    in-out property <int> proton-choice: 0;
+    in-out property <bool> proton-usable;
+    in-out property <bool> proton-downloading;
+    in-out property <int> download-progress: 0;
+    in-out property <[string]> missing-tools;
+    in-out property <string> yay-line;
+    in-out property <string> game-summary;
+    in-out property <string> proton-summary;
+    in-out property <string> source-summary;
+    in-out property <string> notice;
+    in-out property <bool> busy;
+    in-out property <bool> install-choice-visible;
+    in-out property <bool> portable-restart;
+
+    callback game-dir-edited(string);
+    callback choose-game-folder();
+    callback import-run-conf();
+    callback choose-proton-folder();
+    callback select-proton(int);
+    callback download-proton();
+    callback check-tools();
+    callback back();
+    callback continue();
+    callback install-appimage();
+    callback run-portable();
+    callback build();
 }
 
-export component SetupPage inherits PagePlaceholder {
-    title: Locale.t("Set up");
-    body: Locale.t("The first-run wizard will show here.");
+component StepRow inherits Pressable {
+    in property <string> label;
+    in property <int> number;
+    in property <bool> active;
+    in property <bool> complete;
+    enabled: false;
+    height: 52px;
+    Rectangle {
+        background: root.active ? Ink.raised : transparent;
+        border-radius: 8px;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 14px;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            background: root.active ? Ink.spectrum : root.complete ? Ink.selected : transparent;
+            border-width: root.active || root.complete ? 0px : 1px;
+            border-color: Ink.line;
+            Text {
+                text: root.complete ? "✓" : root.number == 1 ? "1" : root.number == 2 ? "2" : root.number == 3 ? "3" : root.number == 4 ? "4" : "5";
+                color: root.active ? Ink.on-accent : root.complete ? Ink.ok : Ink.muted;
+                font-size: 14px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Ink.text : Ink.muted;
+            font-size: 15px;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component WizardButton inherits Pressable {
+    in property <string> label;
+    in property <bool> selected;
+    height: 48px;
+    accessible-role: button;
+    accessible-label: label;
+    Rectangle {
+        background: root.selected ? Ink.selected : root.hovered ? Ink.raised : Ink.well;
+        border-width: root.selected ? 2px : 1px;
+        border-color: root.selected ? Ink.accent : Ink.line;
+        border-radius: 6px;
+        Text {
+            text: root.label;
+            color: Ink.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component SetupPage inherits Rectangle {
+    background: Ink.page;
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 300px;
+            background: Ink.well;
+            border-color: Ink.line;
+            border-width: 1px;
+            VerticalLayout {
+                padding-top: 36px;
+                padding-left: 24px;
+                padding-right: 24px;
+                spacing: 6px;
+                StepRow { number: 1; label: Locale.t("Install or portable"); active: SetupView.step == 0; complete: SetupView.step > 0; }
+                StepRow { number: 2; label: Locale.t("Game files"); active: SetupView.step == 1; complete: SetupView.step > 1; }
+                StepRow { number: 3; label: Locale.t("Proton"); active: SetupView.step == 2; complete: SetupView.step > 2; }
+                StepRow { number: 4; label: Locale.t("Build tools"); active: SetupView.step == 3; complete: SetupView.step > 3; }
+                StepRow { number: 5; label: Locale.t("First build"); active: SetupView.step == 4; complete: false; }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+
+        Rectangle {
+            background: Ink.page;
+            VerticalLayout {
+                padding-left: 64px;
+                padding-right: 64px;
+                padding-top: 42px;
+                padding-bottom: 28px;
+                spacing: 18px;
+                HorizontalLayout {
+                    spacing: 0px;
+                    VerticalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: SetupView.step == 0 ? Locale.t("Step 1 of 5")
+                                : SetupView.step == 1 ? Locale.t("Step 2 of 5")
+                                : SetupView.step == 2 ? Locale.t("Step 3 of 5")
+                                : SetupView.step == 3 ? Locale.t("Step 4 of 5") : Locale.t("Step 5 of 5");
+                            color: Ink.muted;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+                        Heading {
+                            text: SetupView.step == 0 ? Locale.t("Choose how to run xmem Launcher")
+                                : SetupView.step == 1 ? Locale.t("Where is your game dump?")
+                                : SetupView.step == 2 ? Locale.t("Choose a Proton")
+                                : SetupView.step == 3 ? Locale.t("Check your build tools")
+                                : Locale.t("Build VIctory-xmem");
+                            font-size: 40px;
+                            wrap: word-wrap;
+                        }
+                        Body {
+                            text: SetupView.step == 0 ? Locale.t("Install the launcher or keep it portable beside this AppImage.")
+                                : SetupView.step == 1 ? Locale.t("Choose the folder from your own console. The launcher reads it in place and never copies or uploads it.")
+                                : SetupView.step == 2 ? Locale.t("Choose GE-Proton for the best compatibility. Older or non-GE versions may not include required fixes.")
+                                : SetupView.step == 3 ? Locale.t("The first build needs these tools on your Arch-family system.")
+                                : Locale.t("Build the emulator and its graphics components from the selected upstream source.");
+                            font-size: 16px;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                if SetupView.step == 0: VerticalLayout {
+                    spacing: 12px;
+                    Body { text: Locale.t("Install copies this AppImage into your user data folder and adds it to your desktop menu."); }
+                    Action { label: Locale.t("Install"); kind: ActionKind.primary; enabled: !SetupView.busy; activate => { SetupView.install-appimage(); } }
+                    Body { text: Locale.t("Portable mode stores data beside this AppImage. Restart the launcher from the same file after choosing it."); }
+                    Action { label: Locale.t("Run portable"); kind: ActionKind.secondary; enabled: !SetupView.busy; activate => { SetupView.run-portable(); } }
+                    if SetupView.portable-restart: Body { text: Locale.t("Portable mode is ready. Restart the launcher from this AppImage to continue."); }
+                }
+
+                if SetupView.step == 1: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: Locale.t("Game folder"); color: Ink.text; font-size: 14px; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 360px;
+                            height: 48px;
+                            background: Ink.well;
+                            border-width: 1px;
+                            border-color: Ink.line;
+                            border-radius: 6px;
+                            TextInput {
+                                x: 14px;
+                                y: 0px;
+                                width: parent.width - 28px;
+                                height: parent.height;
+                                text <=> SetupView.game-dir;
+                                edited => { SetupView.game-dir-edited(SetupView.game-dir); }
+                                font-size: 15px;
+                                color: Ink.text;
+                                selection-background-color: Ink.selected;
+                            }
+                        }
+                        Action { label: Locale.t("Choose folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-game-folder(); } }
+                    }
+                    Rectangle {
+                        height: 104px;
+                        background: Ink.raised;
+                        border-color: Ink.line;
+                        border-width: 1px;
+                        border-radius: 10px;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 0px;
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 14px;
+                                Text { text: SetupView.exe-found ? "✓" : "○"; color: SetupView.exe-found ? Ink.ok : Ink.warn; font-size: 18px; }
+                                Text { text: Locale.t("game_scarlett_master.exe"); color: Ink.text; font-size: 14px; font-family: "monospace"; vertical-alignment: center; }
+                                Text { text: SetupView.exe-found ? Locale.t("found") : Locale.t("missing"); color: SetupView.exe-found ? Ink.ok : Ink.warn-text; font-size: 14px; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Rectangle { height: 1px; background: Ink.line; }
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 14px;
+                                Text { text: SetupView.shaders-found ? "✓" : "○"; color: SetupView.shaders-found ? Ink.ok : Ink.warn; font-size: 18px; }
+                                Text { text: Locale.t("shaders.rpf"); color: Ink.text; font-size: 14px; font-family: "monospace"; vertical-alignment: center; }
+                                Text { text: SetupView.shaders-found ? Locale.t("found") : Locale.t("missing"); color: SetupView.shaders-found ? Ink.ok : Ink.warn-text; font-size: 14px; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                    Pressable {
+                        height: 28px;
+                        Text { text: Locale.t("Used VIctory-xmem from a checkout before? Import settings from a run.conf"); color: Ink.link; font-size: 14px; vertical-alignment: center; }
+                        TouchArea { clicked => { SetupView.import-run-conf(); } }
+                    }
+                }
+
+                if SetupView.step == 2: VerticalLayout {
+                    spacing: 10px;
+                    for option[index] in SetupView.proton-options: WizardButton {
+                        label: option;
+                        selected: SetupView.proton-choice == index;
+                        activate => { SetupView.select-proton(index); }
+                    }
+                    Action {
+                        label: SetupView.proton-downloading ? Locale.t("Downloading…") : Locale.t("Download latest GE-Proton");
+                        kind: ActionKind.secondary;
+                        visible: SetupView.proton-choice == 0 && !SetupView.proton-usable;
+                        enabled: !SetupView.proton-downloading;
+                        activate => { SetupView.download-proton(); }
+                    }
+                    if SetupView.proton-downloading: Rectangle {
+                        height: 12px;
+                        background: Ink.raised;
+                        border-radius: 6px;
+                        Rectangle { width: parent.width * SetupView.download-progress / 100; height: parent.height; background: Ink.spectrum; border-radius: 6px; }
+                    }
+                    Action { label: Locale.t("Another folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-proton-folder(); } }
+                }
+
+                if SetupView.step == 3: VerticalLayout {
+                    spacing: 12px;
+                    if SetupView.missing-tools.length == 0: Body { text: Locale.t("All required tools are available."); }
+                    if SetupView.missing-tools.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        Text { text: Locale.t("Missing tools"); color: Ink.text; font-size: 15px; font-weight: 600; }
+                        for tool in SetupView.missing-tools: Text { text: tool; color: Ink.warn-text; font-size: 14px; }
+                        Text { text: Locale.t("Install them with this command:"); color: Ink.muted; font-size: 14px; }
+                        Rectangle {
+                            height: 48px;
+                            background: Ink.well;
+                            border-color: Ink.line;
+                            border-width: 1px;
+                            border-radius: 6px;
+                            TextInput { text: SetupView.yay-line; read-only: true; color: Ink.text; font-size: 14px; }
+                        }
+                        Action { label: Locale.t("Check again"); kind: ActionKind.secondary; activate => { SetupView.check-tools(); } }
+                    }
+                }
+
+                if SetupView.step == 4: VerticalLayout {
+                    spacing: 12px;
+                    Text { text: Locale.t("Game folder"); color: Ink.muted; font-size: 13px; }
+                    Text { text: SetupView.game-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
+                    Text { text: Locale.t("Proton"); color: Ink.muted; font-size: 13px; }
+                    Text { text: SetupView.proton-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
+                    Text { text: Locale.t("Upstream source"); color: Ink.muted; font-size: 13px; }
+                    Text { text: SetupView.source-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
+                    Rectangle { vertical-stretch: 1; }
+                    Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; enabled: !SetupView.busy; activate => { SetupView.build(); } }
+                }
+
+                if SetupView.notice != "": Text { text: SetupView.notice; color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Action { label: Locale.t("Back"); kind: ActionKind.secondary; visible: SetupView.step > 0 && !SetupView.portable-restart; activate => { SetupView.back(); } }
+                    Action {
+                        label: Locale.t("Continue");
+                        kind: ActionKind.primary;
+                        visible: SetupView.step > 0 && SetupView.step < 4 && !SetupView.portable-restart;
+                        enabled: (SetupView.step == 1 && SetupView.exe-found && SetupView.shaders-found)
+                            || (SetupView.step == 2 && SetupView.proton-usable)
+                            || (SetupView.step == 3 && SetupView.missing-tools.length == 0);
+                        activate => { SetupView.continue(); }
+                    }
+                }
+            }
+        }
+    }
 }

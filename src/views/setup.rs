@@ -1,10 +1,809 @@
-//! The first-run wizard (ui/setup.slint, SetupView). Owned by wave task 2A.
+//! First-run wizard. The view owns transient selections; profiles and launcher prefs remain the source of truth.
+use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
-use launcher_ui::AppWindow;
+use launcher_ui::{AppWindow, Page, SetupView};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::AppContext;
+use crate::builder::toolchain::{HostToolchain, Toolchain, arch_packages};
+use crate::desktop;
+use crate::events::{Event, JobKind, Outcome};
+use crate::flows;
+use crate::jobs::JobId;
+use crate::profiles::{Profile, ProtonChoice};
+use crate::{proton, settings, ui_events};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WizardStep {
+    Install,
+    Game,
+    Proton,
+    Tools,
+    Build,
+}
+
+impl WizardStep {
+    fn number(self) -> i32 {
+        match self {
+            Self::Install => 0,
+            Self::Game => 1,
+            Self::Proton => 2,
+            Self::Tools => 3,
+            Self::Build => 4,
+        }
+    }
+
+    fn from_number(value: i32) -> Self {
+        match value {
+            0 => Self::Install,
+            2 => Self::Proton,
+            3 => Self::Tools,
+            4 => Self::Build,
+            _ => Self::Game,
+        }
+    }
+}
+
+/// The non-UI gate logic is kept separate so prerequisites remain easy to reason about and test.
+#[derive(Debug, Clone, Default)]
+struct WizardState {
+    install_choice_visible: bool,
+    game_dir: Option<PathBuf>,
+    game_files_missing: usize,
+    proton_usable: bool,
+    missing_tools: Vec<String>,
+}
+
+impl WizardState {
+    fn can_continue(&self, step: WizardStep) -> bool {
+        match step {
+            WizardStep::Install => true,
+            WizardStep::Game => self.game_dir.is_some() && self.game_files_missing == 0,
+            WizardStep::Proton => self.proton_usable,
+            WizardStep::Tools => self.missing_tools.is_empty(),
+            WizardStep::Build => false,
+        }
+    }
+}
+
+struct Selection {
+    profile: Option<Profile>,
+    detected: Vec<proton::ProtonInstall>,
+    selected: ProtonChoice,
+}
+
+fn yay_install_line(missing: &[String]) -> String {
+    let packages = arch_packages(missing);
+    if packages.is_empty() {
+        "yay -S --needed".into()
+    } else {
+        format!("yay -S --needed {}", packages.join(" "))
+    }
+}
+
+fn map_import(
+    profile: &mut Profile,
+    report: settings::ImportReport,
+    game_dir: Option<PathBuf>,
+) -> usize {
+    profile.settings = report.values;
+    if let Some(game) = game_dir {
+        profile.game_dir = Some(game);
+    }
+    if let Some(path) = report.launcher.get("PROTON").map(PathBuf::from)
+        && proton::is_proton(&path)
+    {
+        profile.proton = ProtonChoice::Path { path };
+    }
+    report.dropped.len()
+}
 
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
-    let _ = (window, ctx);
+    let view = window.global::<SetupView>();
+    let env = |name: &str| std::env::var_os(name);
+    let install_choice_visible = crate::paths::needs_install_choice(&ctx.paths, &env);
+    let profile = ctx.active_profile().ok();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let selected = profile
+        .as_ref()
+        .map(|p| p.proton.clone())
+        .unwrap_or(ProtonChoice::LatestGe);
+    let mut detected = proton::detect(&ctx.paths, &home);
+    ensure_selected_proton(&mut detected, &selected);
+    let (initial_proton_options, selected_index) = make_proton_options(&detected, &selected);
+    let missing_tools = HostToolchain::from_env().missing();
+    let mut state = WizardState {
+        install_choice_visible,
+        game_dir: profile.as_ref().and_then(|p| p.game_dir.clone()),
+        game_files_missing: profile
+            .as_ref()
+            .and_then(|p| p.game_dir.as_deref())
+            .map(flows::missing_game_files)
+            .map_or(2, |files| files.len()),
+        proton_usable: selected_usable(&ctx.paths, &selected),
+        missing_tools: missing_tools.clone(),
+    };
+    let initial_step = if install_choice_visible {
+        WizardStep::Install
+    } else {
+        WizardStep::Game
+    };
+    let selection = Rc::new(RefCell::new(Selection {
+        profile,
+        detected,
+        selected,
+    }));
+    view.set_step(initial_step.number());
+    view.set_install_choice_visible(install_choice_visible);
+    view.set_game_dir(
+        state
+            .game_dir
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .into(),
+    );
+    view.set_proton_options(string_model(initial_proton_options));
+    view.set_proton_choice(selected_index);
+    view.set_proton_usable(state.proton_usable);
+    view.set_missing_tools(string_model(missing_tools.iter().cloned()));
+    view.set_yay_line(yay_install_line(&missing_tools).into());
+    update_summary(&view, ctx, &selection.borrow());
+    update_game_checks(&view, &mut state, None);
+
+    let weak = window.as_weak();
+    let ctx = ctx.clone();
+    let selection_cb = selection.clone();
+    let state_cb = Rc::new(RefCell::new(state));
+    let proton_job = Rc::new(RefCell::new(None::<JobId>));
+    let build_job = Rc::new(RefCell::new(None::<JobId>));
+    let integration_job = Rc::new(RefCell::new(None::<JobId>));
+
+    {
+        let weak = weak.clone();
+        let state = state_cb.clone();
+        view.on_game_dir_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                let view = window.global::<SetupView>();
+                update_game_checks(
+                    &view,
+                    &mut state.borrow_mut(),
+                    Some(PathBuf::from(text.as_str())),
+                );
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let state = state_cb.clone();
+        view.on_choose_game_folder(move || {
+            if let Some(path) = rfd::FileDialog::new().pick_folder()
+                && let Some(window) = weak.upgrade()
+            {
+                let view = window.global::<SetupView>();
+                view.set_game_dir(path.to_string_lossy().into_owned().into());
+                update_game_checks(&view, &mut state.borrow_mut(), Some(path));
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let selection = selection_cb.clone();
+        let state = state_cb.clone();
+        view.on_import_run_conf(move || {
+            let Some(path) = rfd::FileDialog::new().add_filter("run.conf", &["conf"]).pick_file() else { return; };
+            let result = std::fs::read_to_string(&path)
+                .map_err(anyhow::Error::from)
+                .and_then(|text| {
+                    let report = settings::import_run_conf_report(&ctx.catalog, &text);
+                    let game = report.launcher.get("GAME").map(PathBuf::from)
+                        .filter(|path| flows::missing_game_files(path).is_empty());
+                    let mut profile = ctx.active_profile()?;
+                    let dropped = map_import(&mut profile, report, game.clone());
+                    ctx.profiles().save(&profile)?;
+                    if ctx.prefs.borrow().active_profile.is_none() {
+                        ctx.prefs.borrow_mut().active_profile = Some(profile.id.clone());
+                        ctx.save_prefs()?;
+                    }
+                    Ok((profile, game, dropped))
+                });
+            if let Some(window) = weak.upgrade() {
+                let view = window.global::<SetupView>();
+                match result {
+                    Ok((profile, game, dropped)) => {
+                        selection.borrow_mut().profile = Some(profile.clone());
+                        selection.borrow_mut().selected = profile.proton.clone();
+                        ensure_selected_proton(
+                            &mut selection.borrow_mut().detected,
+                            &profile.proton,
+                        );
+                        ctx.show_profile(&profile);
+                        if let Some(game) = game {
+                            view.set_game_dir(game.to_string_lossy().into_owned().into());
+                            update_game_checks(&view, &mut state.borrow_mut(), Some(game));
+                        }
+                        if dropped == 0 {
+                            view.set_notice("Settings imported successfully.".into());
+                        } else {
+                            view.set_notice(format!("Settings imported. {dropped} unsupported or unsafe line(s) were skipped.").into());
+                        }
+                        let selection = selection.borrow();
+                        let (options, index) = make_proton_options(&selection.detected, &selection.selected);
+                        view.set_proton_options(string_model(options));
+                        view.set_proton_choice(index);
+                        view.set_proton_usable(selected_usable(&ctx.paths, &selection.selected));
+                        state.borrow_mut().proton_usable = selected_usable(&ctx.paths, &selection.selected);
+                        update_summary(&view, &ctx, &selection);
+                    }
+                    Err(error) => view.set_notice(format!("Could not import settings: {error:#}").into()),
+                }
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let selection = selection_cb.clone();
+        let state = state_cb.clone();
+        view.on_select_proton(move |index| {
+            let mut selected = selection.borrow_mut();
+            selected.selected = if index == 0 {
+                ProtonChoice::LatestGe
+            } else {
+                selected
+                    .detected
+                    .get(index as usize - 1)
+                    .map(|p| ProtonChoice::Path {
+                        path: p.path.clone(),
+                    })
+                    .unwrap_or(ProtonChoice::LatestGe)
+            };
+            let usable = selected_usable(&ctx.paths, &selected.selected);
+            state.borrow_mut().proton_usable = usable;
+            let selected_proton = selected.selected.clone();
+            if let Some(profile) = selected.profile.as_mut() {
+                profile.proton = selected_proton;
+            }
+            if let Some(window) = weak.upgrade() {
+                let view = window.global::<SetupView>();
+                view.set_proton_usable(usable);
+                update_summary(&view, &ctx, &selected);
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let selection = selection_cb.clone();
+        let state = state_cb.clone();
+        view.on_choose_proton_folder(move || {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                if !proton::is_proton(&path) {
+                    if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice("That folder is not a usable Proton. Choose a folder with executable files/bin/wine.".into()); }
+                    return;
+                }
+                let install = proton::ProtonInstall { name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: path.clone(), origin: proton::ProtonOrigin::CompatTool, ge: None };
+                let mut selected = selection.borrow_mut();
+                if !selected.detected.iter().any(|p| p.path == path) { selected.detected.push(install); }
+                let index = selected.detected.iter().position(|p| p.path == path).unwrap() as i32 + 1;
+                selected.selected = ProtonChoice::Path { path };
+                state.borrow_mut().proton_usable = true;
+                let selected_proton = selected.selected.clone();
+                if let Some(profile) = selected.profile.as_mut() { profile.proton = selected_proton; }
+                let options = proton_options(&selected.detected);
+                if let Some(window) = weak.upgrade() {
+                    let view = window.global::<SetupView>();
+                    view.set_proton_options(string_model(options));
+                    view.set_proton_choice(index);
+                    view.set_proton_usable(true);
+                    view.set_notice("Proton folder selected.".into());
+                    update_summary(&view, &ctx, &selected);
+                }
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let progress_job = proton_job.clone();
+        view.on_download_proton(move || {
+            let paths = ctx.paths.clone();
+            let sink = ctx.sink.clone();
+            let id = ctx
+                .jobs
+                .spawn(JobKind::ProtonInstall, sink, move |job, sink, cancel| {
+                    let release = proton::latest_release(&paths)?;
+                    proton::install(&paths, &release, job, sink, cancel)?;
+                    sink.send(Event::ProtonsChanged);
+                    Ok(Outcome::Done)
+                });
+            if let Some(id) = id {
+                *progress_job.borrow_mut() = Some(id);
+                if let Some(window) = weak.upgrade() {
+                    let view = window.global::<SetupView>();
+                    view.set_proton_downloading(true);
+                    view.set_download_progress(0);
+                    view.set_notice("Downloading and verifying GE-Proton…".into());
+                }
+            } else if let Some(window) = weak.upgrade() {
+                window
+                    .global::<SetupView>()
+                    .set_notice("Another job is already running.".into());
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let state = state_cb.clone();
+        view.on_check_tools(move || {
+            let missing = HostToolchain::from_env().missing();
+            if let Some(window) = weak.upgrade() {
+                let view = window.global::<SetupView>();
+                view.set_missing_tools(string_model(missing.iter().cloned()));
+                view.set_yay_line(yay_install_line(&missing).into());
+                view.set_notice(if missing.is_empty() {
+                    "All required build tools are available.".into()
+                } else {
+                    "Some build tools are still missing.".into()
+                });
+                state.borrow_mut().missing_tools = missing;
+            }
+            let _ = &ctx;
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let selection = selection_cb.clone();
+        let state = state_cb.clone();
+        view.on_continue(move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let view = window.global::<SetupView>();
+            let step = WizardStep::from_number(view.get_step());
+            if !state.borrow().can_continue(step) {
+                return;
+            }
+            if matches!(step, WizardStep::Game | WizardStep::Proton)
+                && let Err(error) = save_profile_selection(
+                    &ctx,
+                    &selection.borrow(),
+                    view.get_game_dir().to_string().as_str(),
+                )
+            {
+                view.set_notice(format!("Could not save your profile: {error:#}").into());
+                return;
+            }
+            let next = match step {
+                WizardStep::Install => WizardStep::Game,
+                WizardStep::Game => WizardStep::Proton,
+                WizardStep::Proton => WizardStep::Tools,
+                WizardStep::Tools => WizardStep::Build,
+                WizardStep::Build => return,
+            };
+            view.set_step(next.number());
+            view.set_notice(SharedString::default());
+            if next == WizardStep::Build {
+                update_summary(&view, &ctx, &selection.borrow());
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let state = state_cb.clone();
+        view.on_back(move || {
+            if let Some(window) = weak.upgrade() {
+                let view = window.global::<SetupView>();
+                let step = WizardStep::from_number(view.get_step());
+                let previous = match step {
+                    WizardStep::Install => return,
+                    WizardStep::Game => {
+                        if state.borrow().install_choice_visible {
+                            WizardStep::Install
+                        } else {
+                            return;
+                        }
+                    }
+                    WizardStep::Proton => WizardStep::Game,
+                    WizardStep::Tools => WizardStep::Proton,
+                    WizardStep::Build => WizardStep::Tools,
+                };
+                view.set_step(previous.number());
+                view.set_notice(SharedString::default());
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let progress_job = integration_job.clone();
+        view.on_install_appimage(move || {
+            let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
+                if let Some(window) = weak.upgrade() {
+                    window.global::<SetupView>().set_notice(
+                        "APPIMAGE is unavailable. Run this launcher from its AppImage file.".into(),
+                    );
+                }
+                return;
+            };
+            let paths = ctx.paths.clone();
+            let id = ctx
+                .jobs
+                .spawn(JobKind::LauncherUpdate, ctx.sink.clone(), move |_, _, _| {
+                    desktop::install(&paths, &appimage)?;
+                    Ok(Outcome::Done)
+                });
+            if let Some(id) = id {
+                *progress_job.borrow_mut() = Some(id);
+                if let Some(window) = weak.upgrade() {
+                    let view = window.global::<SetupView>();
+                    view.set_busy(true);
+                    view.set_notice(
+                        "Installing the desktop entry and copying the AppImage…".into(),
+                    );
+                }
+            } else if let Some(window) = weak.upgrade() {
+                window
+                    .global::<SetupView>()
+                    .set_notice("Another job is already running.".into());
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        view.on_run_portable(move || {
+            let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
+                if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice("APPIMAGE is unavailable. Run this launcher from its AppImage file.".into()); }
+                return;
+            };
+            match desktop::make_portable(&appimage) {
+                Ok(()) => if let Some(window) = weak.upgrade() {
+                    let view = window.global::<SetupView>();
+                    view.set_portable_restart(true);
+                    view.set_notice("Portable data folders are ready. Restart from this AppImage to continue.".into());
+                },
+                Err(error) => if let Some(window) = weak.upgrade() { window.global::<SetupView>().set_notice(format!("Could not enable portable mode: {error:#}").into()); },
+            }
+        });
+    }
+    {
+        let weak = weak.clone();
+        let ctx = ctx.clone();
+        let selection = selection_cb.clone();
+        let tracked_job = build_job.clone();
+        view.on_build(move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let view = window.global::<SetupView>();
+            let profile = match ctx.active_profile() {
+                Ok(profile) => profile,
+                Err(error) => {
+                    view.set_notice(format!("Could not load your profile: {error:#}").into());
+                    return;
+                }
+            };
+            let prefs = ctx.prefs.borrow().clone();
+            let job = ctx.jobs.spawn(
+                JobKind::Build,
+                ctx.sink.clone(),
+                flows::build_job(
+                    ctx.paths.clone(),
+                    prefs.upstream,
+                    prefs.pin,
+                    ctx.catalog.clone(),
+                    profile,
+                    Box::new(HostToolchain::from_env()),
+                ),
+            );
+            if let Some(job) = job {
+                *tracked_job.borrow_mut() = Some(job);
+                view.set_busy(true);
+                view.set_notice(SharedString::default());
+                ctx.navigate(Page::Launch);
+            } else {
+                view.set_notice("Another job is already running.".into());
+            }
+            let _ = &selection;
+        });
+    }
+
+    let weak = window.as_weak();
+    let state_events = state_cb.clone();
+    ui_events::subscribe(move |event| {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let view = window.global::<SetupView>();
+        match event {
+            Event::Progress { job, done, total } if Some(*job) == *proton_job.borrow() => {
+                let percent = (*done)
+                    .saturating_mul(100)
+                    .checked_div(*total)
+                    .unwrap_or(0)
+                    .min(100) as i32;
+                view.set_download_progress(percent);
+            }
+            Event::Finished { job, outcome } if Some(*job) == *proton_job.borrow() => {
+                *proton_job.borrow_mut() = None;
+                view.set_proton_downloading(false);
+                match outcome {
+                    Outcome::Done => {
+                        let mut selection = selection_cb.borrow_mut();
+                        selection.detected = proton::detect(
+                            &ctx.paths,
+                            &std::env::var_os("HOME")
+                                .map(PathBuf::from)
+                                .unwrap_or_default(),
+                        );
+                        selection.selected = ProtonChoice::LatestGe;
+                        if let Some(profile) = selection.profile.as_mut() {
+                            profile.proton = ProtonChoice::LatestGe;
+                        }
+                        view.set_proton_options(string_model(proton_options(&selection.detected)));
+                        view.set_proton_choice(0);
+                        view.set_proton_usable(true);
+                        state_events.borrow_mut().proton_usable = true;
+                        view.set_notice("GE-Proton is ready.".into());
+                        update_summary(&view, &ctx, &selection);
+                    }
+                    Outcome::Failed { message, .. } => view.set_notice(message.clone().into()),
+                    Outcome::Cancelled => {
+                        view.set_notice("GE-Proton download was cancelled.".into())
+                    }
+                }
+            }
+            Event::Finished { job, outcome } if Some(*job) == *integration_job.borrow() => {
+                *integration_job.borrow_mut() = None;
+                view.set_busy(false);
+                match outcome {
+                    Outcome::Done => {
+                        view.set_notice("The launcher is installed. Continue with setup.".into());
+                        view.set_step(WizardStep::Game.number());
+                    }
+                    Outcome::Failed { message, .. } => view.set_notice(message.clone().into()),
+                    Outcome::Cancelled => view.set_notice("Installation was cancelled.".into()),
+                }
+            }
+            Event::Finished { job, outcome } if Some(*job) == *build_job.borrow() => {
+                *build_job.borrow_mut() = None;
+                view.set_busy(false);
+                if *outcome == Outcome::Done {
+                    ctx.prefs.borrow_mut().set_up = true;
+                    if let Err(error) = ctx.save_prefs() {
+                        view.set_notice(
+                            format!(
+                                "Build succeeded, but setup status could not be saved: {error:#}"
+                            )
+                            .into(),
+                        );
+                    }
+                } else if let Outcome::Failed { message, .. } = outcome {
+                    view.set_notice(message.clone().into());
+                    ctx.navigate(Page::Setup);
+                } else {
+                    view.set_notice("The build was cancelled.".into());
+                    ctx.navigate(Page::Setup);
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+fn make_proton_options(
+    detected: &[proton::ProtonInstall],
+    selected: &ProtonChoice,
+) -> (Vec<String>, i32) {
+    let mut options = vec!["Latest GE-Proton (recommended)".into()];
+    options.extend(proton_options(detected));
+    let index = match selected {
+        ProtonChoice::LatestGe => 0,
+        ProtonChoice::Path { path } => detected
+            .iter()
+            .position(|p| &p.path == path)
+            .map_or(0, |i| i as i32 + 1),
+    };
+    (options, index)
+}
+
+fn proton_options(detected: &[proton::ProtonInstall]) -> Vec<String> {
+    detected
+        .iter()
+        .map(|item| {
+            if item.warns() {
+                format!(
+                    "{} — Not GE-Proton: it may lack the wineserver fixes VIctory needs.",
+                    item.name
+                )
+            } else {
+                item.name.clone()
+            }
+        })
+        .collect()
+}
+
+fn ensure_selected_proton(detected: &mut Vec<proton::ProtonInstall>, choice: &ProtonChoice) {
+    let ProtonChoice::Path { path } = choice else {
+        return;
+    };
+    if !proton::is_proton(path) || detected.iter().any(|item| &item.path == path) {
+        return;
+    }
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let ge = std::fs::read_to_string(path.join("version"))
+        .ok()
+        .and_then(|text| proton::GeVersion::parse(&text))
+        .or_else(|| proton::GeVersion::parse(&name));
+    detected.push(proton::ProtonInstall {
+        name,
+        path: path.clone(),
+        origin: proton::ProtonOrigin::CompatTool,
+        ge,
+    });
+}
+
+fn string_model<T: IntoIterator<Item = String>>(values: T) -> ModelRc<SharedString> {
+    ModelRc::from(Rc::new(VecModel::from(
+        values
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    )))
+}
+
+fn selected_usable(paths: &crate::paths::Paths, choice: &ProtonChoice) -> bool {
+    match choice {
+        ProtonChoice::LatestGe => proton::newest_managed(paths).is_some(),
+        ProtonChoice::Path { path } => proton::is_proton(path),
+    }
+}
+
+fn update_summary(view: &SetupView, ctx: &AppContext, selection: &Selection) {
+    let game = selection
+        .profile
+        .as_ref()
+        .and_then(|p| p.game_dir.as_ref())
+        .map(|p| p.display().to_string())
+        .or_else(|| {
+            let text = view.get_game_dir().to_string();
+            (!text.is_empty()).then_some(text)
+        })
+        .unwrap_or_else(|| "Not selected".into());
+    let proton = match &selection.selected {
+        ProtonChoice::LatestGe => proton::newest_managed(&ctx.paths)
+            .map(|p| p.name)
+            .unwrap_or_else(|| "Latest GE-Proton (download required)".into()),
+        ProtonChoice::Path { path } => path.display().to_string(),
+    };
+    let prefs = ctx.prefs.borrow();
+    let source = format!(
+        "{} · {}{}",
+        prefs.upstream.url,
+        prefs.upstream.branch,
+        prefs
+            .pin
+            .as_deref()
+            .map(|pin| format!(" · pinned {pin}"))
+            .unwrap_or_default()
+    );
+    view.set_game_summary(game.into());
+    view.set_proton_summary(proton.into());
+    view.set_source_summary(source.into());
+}
+
+fn update_game_checks(view: &SetupView, state: &mut WizardState, path: Option<PathBuf>) {
+    if let Some(path) = path {
+        state.game_dir = Some(path);
+    } else {
+        let text = view.get_game_dir().to_string();
+        state.game_dir = (!text.trim().is_empty()).then(|| PathBuf::from(text));
+    }
+    let missing = state
+        .game_dir
+        .as_deref()
+        .map(flows::missing_game_files)
+        .unwrap_or_else(|| flows::GAME_FILES.to_vec());
+    state.game_files_missing = missing.len();
+    view.set_exe_found(!missing.contains(&"game_scarlett_master.exe"));
+    view.set_shaders_found(!missing.contains(&"shaders.rpf"));
+}
+
+fn save_profile_selection(
+    ctx: &AppContext,
+    selection: &Selection,
+    game_dir: &str,
+) -> anyhow::Result<()> {
+    let mut profile = ctx.active_profile()?;
+    profile.game_dir = Some(PathBuf::from(game_dir));
+    profile.proton = selection.selected.clone();
+    ctx.profiles().save(&profile)?;
+    if ctx.prefs.borrow().active_profile.is_none() {
+        ctx.prefs.borrow_mut().active_profile = Some(profile.id.clone());
+        ctx.save_prefs()?;
+    }
+    ctx.show_profile(&profile);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::{Profile, ProfileId};
+
+    #[test]
+    fn continuation_requires_each_step_to_be_ready() {
+        let mut state = WizardState {
+            game_files_missing: 2,
+            ..WizardState::default()
+        };
+        assert!(state.can_continue(WizardStep::Install));
+        assert!(!state.can_continue(WizardStep::Game));
+        state.game_dir = Some(PathBuf::from("/tmp/dump"));
+        assert!(!state.can_continue(WizardStep::Game));
+        state.game_files_missing = 0;
+        assert!(state.can_continue(WizardStep::Game));
+        assert!(!state.can_continue(WizardStep::Proton));
+        state.proton_usable = true;
+        assert!(state.can_continue(WizardStep::Proton));
+        state.missing_tools.push("ninja".into());
+        assert!(!state.can_continue(WizardStep::Tools));
+        state.missing_tools.clear();
+        assert!(state.can_continue(WizardStep::Tools));
+    }
+
+    #[test]
+    fn yay_line_maps_and_deduplicates_arch_packages() {
+        let missing = ["clang-cl", "cargo", "rustup", "lld-link"].map(str::to_owned);
+        assert_eq!(
+            yay_install_line(&missing),
+            "yay -S --needed clang rustup lld"
+        );
+    }
+
+    #[test]
+    fn import_mapping_applies_profile_settings_and_only_valid_launcher_paths() {
+        let catalog = settings::Catalog::builtin().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let wine = tmp.path().join("valid/files/bin/wine");
+        std::fs::create_dir_all(wine.parent().unwrap()).unwrap();
+        std::fs::write(&wine, "wine").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let report = settings::import_run_conf_report(
+            &catalog,
+            &format!(
+                "MUTE='1'\nPROTON='{}'\nGAME='/wrong'\n",
+                tmp.path().join("valid").display()
+            ),
+        );
+        let mut profile = Profile::new(ProfileId::default_id(), "Player");
+        let dropped = map_import(&mut profile, report, Some(tmp.path().join("dump")));
+        assert_eq!(dropped, 0);
+        assert_eq!(profile.settings.curated.get("MUTE"), Some(&"1".into()));
+        assert_eq!(profile.game_dir, Some(tmp.path().join("dump")));
+        assert_eq!(
+            profile.proton,
+            ProtonChoice::Path {
+                path: tmp.path().join("valid")
+            }
+        );
+    }
+
+    #[test]
+    fn empty_and_unmapped_yay_commands_are_stable() {
+        assert_eq!(yay_install_line(&[]), "yay -S --needed");
+        assert_eq!(yay_install_line(&["unknown".into()]), "yay -S --needed");
+    }
 }
