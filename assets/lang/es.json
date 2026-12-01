@@ -394,5 +394,10 @@
   " · pinned {pin}": " · fijado {pin}",
   "{repo} · {branch}{pin}": "{repo} · {branch}{pin}",
   "Choose a Proton folder": "Elige una carpeta de Proton",
-  "{name} copy": "copia de {name}"
+  "{name} copy": "copia de {name}",
+  "Open folder": "Abrir carpeta",
+  "Copy path": "Copiar ruta",
+  "Could not open folder: {error}": "No se pudo abrir la carpeta: {error}",
+  "Path copied.": "Ruta copiada.",
+  "Could not copy path: {error}": "No se pudo copiar la ruta: {error}"
 }
