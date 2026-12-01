@@ -54,7 +54,7 @@ pub fn run(
     run_script(&call, job, sink, cancel)
 }
 
-/// `--play`: either hand off to the normal launcher when setup is incomplete, or run play headlessly (task 3C).
+/// `--play`: either hand off to the normal launcher when setup is incomplete, or run play headlessly.
 pub fn play_headless(profile: Option<&str>) -> Result<()> {
     use anyhow::{Context, bail};
     use std::os::unix::process::CommandExt;

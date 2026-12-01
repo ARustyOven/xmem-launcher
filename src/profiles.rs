@@ -1,4 +1,4 @@
-//! Profiles: who is playing, with their own Proton prefix, save data, settings and game dump (task 1E).
+//! Profiles: who is playing, with their own Proton prefix, save data, settings and game dump.
 //! Ported in spirit from Longshot Launcher `src/players/profiles.rs`.
 //!
 //! A profile's `state/` folder is what run.sh calls `$state`. Activating a profile points `source/local` at it and

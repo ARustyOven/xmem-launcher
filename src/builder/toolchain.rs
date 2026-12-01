@@ -1,5 +1,5 @@
-//! Where the build tools come from. v1: the host (`HostToolchain`). Wave 5 adds a packed toolchain downloaded into
-//! the cache (Longshot's model), behind the same trait, so the builder does not change.
+//! Where the build tools come from: the host (`HostToolchain`). A packed toolchain downloaded into the cache
+//! (Longshot's model) can sit behind the same trait later without changing the builder.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -75,7 +75,7 @@ impl Toolchain for HostToolchain {
     }
 }
 
-/// The Arch packages that provide `tools`, for the `yay -S …` line (task 1C fills the table).
+/// The Arch packages that provide `tools`, for the `yay -S …` line.
 pub fn arch_packages(tools: &[String]) -> Vec<&'static str> {
     let mut packages = Vec::new();
     for tool in tools {

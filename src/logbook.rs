@@ -1,4 +1,4 @@
-//! Logs (task 2E), after Longshot's logbook. Only launcher job logs and run.sh logs are included.
+//! Logs, after Longshot's logbook. Only launcher job logs and run.sh logs are included.
 //! Ported from Longshot Launcher `src/logbook*` (GPL-3.0-or-later).
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom};

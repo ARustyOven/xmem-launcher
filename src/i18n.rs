@@ -1,4 +1,4 @@
-//! Translations (task 2F), after Longshot's i18n.rs. English source text is the key; assets/lang/<code>.json maps it
+//! Translations, after Longshot's i18n.rs. English source text is the key; assets/lang/<code>.json maps it
 //! to the translation. `es` and `pt-BR` ship with the launcher; a missing string falls back to English.
 pub const LANGUAGES: &[&str] = &["en", "es", "pt-BR"];
 
@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "run after all wave 2 screens land"]
+    #[ignore = "slow: scans every .slint and .rs file; CI runs it"]
     fn missing_translations() {
         let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
         for language in ["es", "pt-BR"] {

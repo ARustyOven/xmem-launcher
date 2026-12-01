@@ -1,4 +1,4 @@
-//! Profile settings and `run.conf` (WORKPLAN §2.3). Task 1F owns the writer, the reader and validation.
+//! Profile settings and `run.conf`: the writer, the reader and validation.
 //!
 //! The catalog is data (`assets/settings.toml`). A profile stores only values that differ from the default, plus
 //! the advanced `KEY=VALUE` lines. `render_run_conf` turns them, with the launcher's own keys, into the file

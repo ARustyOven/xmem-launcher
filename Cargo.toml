@@ -31,7 +31,7 @@ tar = "0.4"
 slint = { workspace = true }
 libc = "0.2"
 launcher-ui = { path = "ui" }
-# Wave 2: file pickers (2A, 2C, 2D), logs zip (2E), gamepads and locale (2F).
+# File pickers, the logs zip, gamepads and locale.
 rfd = "0.17"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 gilrs = "0.11"

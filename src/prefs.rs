@@ -1,4 +1,4 @@
-//! The launcher's own settings (`launcher/launcher-settings.json`). Task 1A owns migration and custom folders.
+//! The launcher's own settings (`launcher/launcher-settings.json`).
 use serde::{Deserialize, Serialize};
 
 use crate::paths::Paths;

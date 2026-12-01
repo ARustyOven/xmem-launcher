@@ -1,4 +1,4 @@
-//! Turns script output into steps and progress (task 1C). Fixtures in tests/fixtures/ hold the line shapes, written
+//! Turns script output into steps and progress. Fixtures in tests/fixtures/ hold the line shapes, written
 //! from upstream main's scripts and sources; re-check them when upstream changes those messages.
 //!
 //! A line it does not know is `None`: it still goes to the log, and the step stays "working".

@@ -53,8 +53,8 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-[RELEASING.md](RELEASING.md) covers tagging, nightlies and release signing. [AGENTS.md](AGENTS.md) holds the
-project's rules for contributors, and [docs/](docs/) has the UI kit and the history of how this was built.
+[RELEASING.md](RELEASING.md) covers tagging, nightlies and release signing, and [docs/ui-kit.md](docs/ui-kit.md)
+describes the shared UI components.
 
 ## Credits
 

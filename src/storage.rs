@@ -1,4 +1,4 @@
-//! Storage sizes and cleanup (task 2E). Prefixes, saves and backups are information-only rows.
+//! Storage sizes and cleanup. Prefixes, saves and backups are information-only rows.
 //! Ported from Longshot Launcher `src/storage*` (GPL-3.0-or-later).
 use std::fs;
 use std::path::{Path, PathBuf};

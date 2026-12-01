@@ -1,8 +1,7 @@
-//! Where the launcher keeps everything (docs/history/WORKPLAN.md §2.1).
+//! Where the launcher keeps everything.
 //!
-//! Wave 0 resolves installed-mode roots from XDG and `XMEM_LAUNCHER_HOME`. Task 1A adds portable mode (a `.portable`
-//! marker beside the AppImage, `XmemLauncher/{data,cache}`), install-to-`$XDG_DATA_HOME`, and custom data/cache
-//! folders from prefs. Every other module asks `Paths` and never builds these paths itself.
+//! Installed mode uses XDG (or `XMEM_LAUNCHER_HOME`); portable mode uses `XmemLauncher/{data,cache}` beside the
+//! AppImage (marked by `XmemLauncher/.portable`); custom data and cache folders come from prefs. Every other module asks `Paths` and never builds these paths itself.
 use std::ffi::OsString;
 use std::path::PathBuf;
 

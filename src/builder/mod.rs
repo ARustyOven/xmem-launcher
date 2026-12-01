@@ -1,4 +1,4 @@
-//! Builds the emulator by running upstream's own scripts (WORKPLAN §2.2). Task 1C.
+//! Builds the emulator by running upstream's own scripts.
 //!
 //! Phase 1 wraps `setup.sh` / `run.sh` unchanged. `run_script` is the one place a child process is started: it
 //! tees stdout and stderr into the job's log, sends each line as an `Event::Line`, classifies it with
