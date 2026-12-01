@@ -83,6 +83,15 @@ fn yay_install_line(missing: &[String]) -> String {
     }
 }
 
+fn proton_detection_home() -> PathBuf {
+    // Off-screen review renders replace HOME with their fake launcher data directory. Keep Proton
+    // discovery pointed at host Steam installs when this explicit override is supplied.
+    std::env::var_os("XMEM_LAUNCHER_PROTON_HOME")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
 fn map_import(
     profile: &mut Profile,
     report: settings::ImportReport,
@@ -105,9 +114,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let env = |name: &str| std::env::var_os(name);
     let install_choice_visible = crate::paths::needs_install_choice(&ctx.paths, &env);
     let profile = ctx.active_profile().ok();
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = proton_detection_home();
     let selected = profile
         .as_ref()
         .map(|p| p.proton.clone())
@@ -115,6 +122,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let mut detected = proton::detect(&ctx.paths, &home);
     ensure_selected_proton(&mut detected, &selected);
     let (initial_proton_options, selected_index) = make_proton_options(&detected, &selected);
+    let initial_proton_details = proton_details(&detected, &ctx.paths);
     let missing_tools = HostToolchain::from_env().missing();
     let mut state = WizardState {
         install_choice_visible,
@@ -148,6 +156,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             .into(),
     );
     view.set_proton_options(string_model(initial_proton_options));
+    view.set_proton_details(string_model(initial_proton_details));
     view.set_proton_warnings(string_model(proton_warnings(&selection.borrow().detected)));
     view.set_proton_choice(selected_index);
     view.set_proton_usable(state.proton_usable);
@@ -242,6 +251,10 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                         let selection = selection.borrow();
                         let (options, index) = make_proton_options(&selection.detected, &selection.selected);
                         view.set_proton_options(string_model(options));
+                        view.set_proton_details(string_model(proton_details(
+                            &selection.detected,
+                            &ctx.paths,
+                        )));
                         view.set_proton_warnings(string_model(proton_warnings(&selection.detected)));
                         view.set_proton_choice(index);
                         view.set_proton_usable(selected_usable(&ctx.paths, &selection.selected));
@@ -300,16 +313,17 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let install = proton::ProtonInstall { name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: path.clone(), origin: proton::ProtonOrigin::CompatTool, ge: None };
                 let mut selected = selection.borrow_mut();
                 if !selected.detected.iter().any(|p| p.path == path) { selected.detected.push(install); }
-                let index = selected.detected.iter().position(|p| p.path == path).unwrap() as i32 + 1;
                 selected.selected = ProtonChoice::Path { path };
                 state.borrow_mut().proton_usable = true;
                 let selected_proton = selected.selected.clone();
                 if let Some(profile) = selected.profile.as_mut() { profile.proton = selected_proton; }
-                let options = proton_options(&selected.detected);
+                let (options, index) = make_proton_options(&selected.detected, &selected.selected);
                 let warnings = proton_warnings(&selected.detected);
+                let details = proton_details(&selected.detected, &ctx.paths);
                 if let Some(window) = weak.upgrade() {
                     let view = window.global::<SetupView>();
                     view.set_proton_options(string_model(options));
+                    view.set_proton_details(string_model(details));
                     view.set_proton_warnings(string_model(warnings));
                     view.set_proton_choice(index);
                     view.set_proton_usable(true);
@@ -565,21 +579,22 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 match outcome {
                     Outcome::Done => {
                         let mut selection = selection_cb.borrow_mut();
-                        selection.detected = proton::detect(
-                            &ctx.paths,
-                            &std::env::var_os("HOME")
-                                .map(PathBuf::from)
-                                .unwrap_or_default(),
-                        );
+                        selection.detected = proton::detect(&ctx.paths, &proton_detection_home());
                         selection.selected = ProtonChoice::LatestGe;
                         if let Some(profile) = selection.profile.as_mut() {
                             profile.proton = ProtonChoice::LatestGe;
                         }
-                        view.set_proton_options(string_model(proton_options(&selection.detected)));
+                        let (options, index) =
+                            make_proton_options(&selection.detected, &selection.selected);
+                        view.set_proton_options(string_model(options));
+                        view.set_proton_details(string_model(proton_details(
+                            &selection.detected,
+                            &ctx.paths,
+                        )));
                         view.set_proton_warnings(string_model(proton_warnings(
                             &selection.detected,
                         )));
-                        view.set_proton_choice(0);
+                        view.set_proton_choice(index);
                         view.set_proton_usable(true);
                         state_events.borrow_mut().proton_usable = true;
                         view.set_notice(crate::i18n::t("GE-Proton is ready.").into());
@@ -643,7 +658,7 @@ fn make_proton_options(
     detected: &[proton::ProtonInstall],
     selected: &ProtonChoice,
 ) -> (Vec<String>, i32) {
-    let mut options = vec![crate::i18n::t("Latest GE-Proton (recommended)")];
+    let mut options = vec![crate::i18n::t("Latest GE-Proton")];
     options.extend(proton_options(detected));
     let index = match selected {
         ProtonChoice::LatestGe => 0,
@@ -655,6 +670,49 @@ fn make_proton_options(
     (options, index)
 }
 
+fn proton_details(detected: &[proton::ProtonInstall], paths: &crate::paths::Paths) -> Vec<String> {
+    let latest = proton::newest_managed(paths).map_or_else(
+        || crate::i18n::t("No GE-Proton installed"),
+        |install| {
+            let version = install.ge.map_or(install.name, |version| version.name());
+            crate::i18n::tf(
+                "{version} · Downloaded by the launcher",
+                &[("version", &version)],
+            )
+        },
+    );
+    let mut details = vec![latest];
+    details.extend(detected.iter().map(|install| match install.origin {
+        proton::ProtonOrigin::Managed => {
+            let version = install
+                .ge
+                .map_or_else(String::new, |version| version.name());
+            if version.is_empty() {
+                crate::i18n::t("Downloaded by the launcher")
+            } else {
+                crate::i18n::tf(
+                    "{version} · Downloaded by the launcher",
+                    &[("version", &version)],
+                )
+            }
+        }
+        proton::ProtonOrigin::CompatTool => install.ge.map_or_else(
+            || crate::i18n::t("Steam compatibility tool"),
+            |version| {
+                crate::i18n::tf(
+                    "{version} · Steam compatibility tool",
+                    &[("version", &version.name())],
+                )
+            },
+        ),
+        proton::ProtonOrigin::SteamApp => install.ge.map_or_else(
+            || crate::i18n::t("Steam Proton"),
+            |version| crate::i18n::tf("{version} · Steam", &[("version", &version.name())]),
+        ),
+    }));
+    details
+}
+
 fn proton_options(detected: &[proton::ProtonInstall]) -> Vec<String> {
     detected.iter().map(|item| item.name.clone()).collect()
 }
@@ -664,7 +722,7 @@ fn proton_warnings(detected: &[proton::ProtonInstall]) -> Vec<String> {
     warnings.extend(detected.iter().map(|item| {
         if item.warns() {
             crate::i18n::t(
-                "Not GE-Proton 11-15 or newer: it may lack the wineserver fixes VIctory needs.",
+                "Not GE-Proton11-15 or newer: it may lack the wineserver fixes VIctory needs.",
             )
         } else {
             String::new()

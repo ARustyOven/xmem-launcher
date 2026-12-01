@@ -276,6 +276,7 @@ export component RadioRow inherits Pressable {
     // filled with `selected` (Proton.dc.html).
     Rectangle {
         background: root.checked ? Ink.selected : (root.hovered ? Ink.raised.brighter(6%) : transparent);
+        border-radius: Ink.card-radius;
         border-width: (Ink.focus-visible && root.has-focus) ? 2px : 0px;
         border-color: Ink.focus;
         HorizontalLayout {

@@ -45,14 +45,39 @@ pub fn relative_time(epoch_seconds: i64) -> String {
         .unwrap_or_default()
         .as_secs() as i64;
     let elapsed = now.saturating_sub(epoch_seconds).max(0) as u64;
+    relative_time_elapsed(elapsed)
+}
+
+fn relative_time_elapsed(elapsed: u64) -> String {
     let (template, amount) = if elapsed < 60 {
         ("just now", 0)
     } else if elapsed < 3_600 {
-        ("{n} minutes ago", elapsed / 60)
+        (
+            if elapsed / 60 == 1 {
+                "{n} minute ago"
+            } else {
+                "{n} minutes ago"
+            },
+            elapsed / 60,
+        )
     } else if elapsed < 86_400 {
-        ("{n} hours ago", elapsed / 3_600)
+        (
+            if elapsed / 3_600 == 1 {
+                "{n} hour ago"
+            } else {
+                "{n} hours ago"
+            },
+            elapsed / 3_600,
+        )
     } else if elapsed < 2_592_000 {
-        ("{n} days ago", elapsed / 86_400)
+        (
+            if elapsed / 86_400 == 1 {
+                "{n} day ago"
+            } else {
+                "{n} days ago"
+            },
+            elapsed / 86_400,
+        )
     } else {
         ("{n} months ago", elapsed / 2_592_000)
     };
@@ -196,6 +221,21 @@ mod tests {
             .unwrap()
             .as_secs() as i64;
         assert_eq!(relative_time(now), "ahora mismo");
+        set_language("en");
+    }
+
+    #[test]
+    fn relative_time_uses_singular_units_in_all_languages() {
+        for (language, expected) in [
+            ("en", ["1 minute ago", "1 hour ago", "1 day ago"]),
+            ("es", ["hace 1 minuto", "hace 1 hora", "hace 1 día"]),
+            ("pt-BR", ["há 1 minuto", "há 1 hora", "há 1 dia"]),
+        ] {
+            set_language(language);
+            assert_eq!(relative_time_elapsed(60), expected[0]);
+            assert_eq!(relative_time_elapsed(3_600), expected[1]);
+            assert_eq!(relative_time_elapsed(86_400), expected[2]);
+        }
         set_language("en");
     }
 

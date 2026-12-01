@@ -8,6 +8,7 @@ export global SetupView {
     in-out property <bool> exe-found;
     in-out property <bool> shaders-found;
     in-out property <[string]> proton-options;
+    in-out property <[string]> proton-details;
     in-out property <[string]> proton-warnings;
     in-out property <int> proton-choice: 0;
     in-out property <bool> proton-usable;
@@ -219,16 +220,40 @@ export component SetupPage inherits Rectangle {
 
                 if SetupView.step == 2: VerticalLayout {
                     spacing: 8px;
-                    Card { VerticalLayout {
-                        for option[index] in SetupView.proton-options: RadioRow {
-                            width: parent.width;
-                            checked: SetupView.proton-choice == index;
-                            title: option;
-                            detail: index == 0 || SetupView.proton-warnings[index] != "" ? "" : Locale.t("Choose a Proton for this profile.");
-                            warn-detail: SetupView.proton-warnings[index];
-                            selected => { SetupView.select-proton(index); }
+                    Card {
+                        height: min(408px, SetupView.proton-options.length * 82px);
+                        ScrollView {
+                            VerticalLayout {
+                                width: parent.width;
+                                alignment: start;
+                                for option[index] in SetupView.proton-options: Rectangle {
+                                    // Fixed-height wrappers keep the scroll content from stretching rows to the viewport.
+                                    // (RadioRow's internal text layout can otherwise expand to fill the ScrollView.)
+                                    horizontal-stretch: 1;
+                                    height: SetupView.proton-warnings[index] != "" ? 96px : 68px;
+                                    vertical-stretch: 0;
+                                    RadioRow {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        vertical-stretch: 0;
+                                        checked: SetupView.proton-choice == index;
+                                        title: option;
+                                        detail: SetupView.proton-details[index];
+                                        warn-detail: SetupView.proton-warnings[index];
+                                        pill: index == 0 ? "Recommended" : "";
+                                        selected => { SetupView.select-proton(index); }
+                                    }
+                                    if index + 1 < SetupView.proton-options.length: Rectangle {
+                                        x: 18px;
+                                        y: parent.height - 1px;
+                                        width: parent.width - 36px;
+                                        height: 1px;
+                                        background: Ink.line;
+                                    }
+                                }
+                            }
                         }
-                    } }
+                    }
                     Action {
                         label: SetupView.proton-downloading ? Locale.t("Downloading…") : Locale.t("Download latest GE-Proton");
                         kind: ActionKind.secondary;
@@ -242,7 +267,10 @@ export component SetupPage inherits Rectangle {
                         border-radius: 6px;
                         Rectangle { width: parent.width * SetupView.download-progress / 100; height: parent.height; background: Ink.spectrum; border-radius: 6px; }
                     }
-                    Action { label: Locale.t("Another folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-proton-folder(); } }
+                    HorizontalLayout {
+                        Action { width: 220px; label: Locale.t("Another folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-proton-folder(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                 }
 
                 if SetupView.step == 3: VerticalLayout {
@@ -251,7 +279,7 @@ export component SetupPage inherits Rectangle {
                         height: 80px;
                         HorizontalLayout {
                             padding: 18px; spacing: 14px; alignment: center;
-                            Icon { name: "check"; colour: Ink.ok; }
+                            VerticalLayout { width: 18px; height: 42px; alignment: center; Icon { name: "check"; colour: Ink.ok; } }
                             Text { text: Locale.t("All required tools are available."); color: Ink.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
                         }
                     }
