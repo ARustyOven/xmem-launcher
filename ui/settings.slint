@@ -141,7 +141,12 @@ component ProtonCard inherits Rectangle {
         VerticalLayout {
             ScrollView {
                 height: root.list-height;
-                VerticalLayout {
+                // The content's own height, so rows keep their size and the list scrolls instead of squeezing them.
+                viewport-height: proton-list.preferred-height;
+                viewport-width: self.visible-width;
+                proton-list := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
                     spacing: 0px;
                     RadioRow {
                         horizontal-stretch: 1; height: root.width < 400px ? 92px : 68px; vertical-stretch: 0;
