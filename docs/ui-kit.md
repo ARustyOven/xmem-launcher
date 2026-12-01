@@ -51,4 +51,18 @@ Shared Slint controls live in `launcher/ui/widgets.slint`. Use these components 
 
 `Locale.t` is for Slint-owned text. Rust-built user-facing strings use `i18n::t` or `i18n::tf`; set the active language whenever the selected language changes. Keep English source strings as keys and add their `es` and `pt-BR` values.
 
+## Translation glossary
+
+Use these terms consistently in UI copy (keep product names and command names unchanged):
+
+| English | Spanish (`es`) | Brazilian Portuguese (`pt-BR`) |
+|---|---|---|
+| build | compilación | compilação |
+| prefix | prefijo | prefixo |
+| saves | partidas guardadas | dados salvos |
+| backup | copia de seguridad | backup |
+| profile | perfil | perfil |
+| shaders | shaders | shaders |
+| settings | ajustes | configurações |
+
 `cargo run -q -- --screenshot gallery /tmp/xmem-gallery.png` renders the component sample at 1280 × 800. `--screenshot-demo controller` on Home displays the controller hint footer.

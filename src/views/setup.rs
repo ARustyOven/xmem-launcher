@@ -148,6 +148,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
             .into(),
     );
     view.set_proton_options(string_model(initial_proton_options));
+    view.set_proton_warnings(string_model(proton_warnings(&selection.borrow().detected)));
     view.set_proton_choice(selected_index);
     view.set_proton_usable(state.proton_usable);
     view.set_missing_tools(string_model(missing_tools.iter().cloned()));
@@ -241,6 +242,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                         let selection = selection.borrow();
                         let (options, index) = make_proton_options(&selection.detected, &selection.selected);
                         view.set_proton_options(string_model(options));
+                        view.set_proton_warnings(string_model(proton_warnings(&selection.detected)));
                         view.set_proton_choice(index);
                         view.set_proton_usable(selected_usable(&ctx.paths, &selection.selected));
                         state.borrow_mut().proton_usable = selected_usable(&ctx.paths, &selection.selected);
@@ -304,9 +306,11 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                 let selected_proton = selected.selected.clone();
                 if let Some(profile) = selected.profile.as_mut() { profile.proton = selected_proton; }
                 let options = proton_options(&selected.detected);
+                let warnings = proton_warnings(&selected.detected);
                 if let Some(window) = weak.upgrade() {
                     let view = window.global::<SetupView>();
                     view.set_proton_options(string_model(options));
+                    view.set_proton_warnings(string_model(warnings));
                     view.set_proton_choice(index);
                     view.set_proton_usable(true);
                     view.set_notice(crate::i18n::t("Proton folder selected.").into());
@@ -572,6 +576,9 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
                             profile.proton = ProtonChoice::LatestGe;
                         }
                         view.set_proton_options(string_model(proton_options(&selection.detected)));
+                        view.set_proton_warnings(string_model(proton_warnings(
+                            &selection.detected,
+                        )));
                         view.set_proton_choice(0);
                         view.set_proton_usable(true);
                         state_events.borrow_mut().proton_usable = true;
@@ -649,19 +656,21 @@ fn make_proton_options(
 }
 
 fn proton_options(detected: &[proton::ProtonInstall]) -> Vec<String> {
-    detected
-        .iter()
-        .map(|item| {
-            if item.warns() {
-                crate::i18n::tf(
-                    "{name} — Not GE-Proton: it may lack the wineserver fixes VIctory needs.",
-                    &[("name", &item.name)],
-                )
-            } else {
-                item.name.clone()
-            }
-        })
-        .collect()
+    detected.iter().map(|item| item.name.clone()).collect()
+}
+
+fn proton_warnings(detected: &[proton::ProtonInstall]) -> Vec<String> {
+    let mut warnings = vec![String::new()];
+    warnings.extend(detected.iter().map(|item| {
+        if item.warns() {
+            crate::i18n::t(
+                "Not GE-Proton 11-15 or newer: it may lack the wineserver fixes VIctory needs.",
+            )
+        } else {
+            String::new()
+        }
+    }));
+    warnings
 }
 
 fn ensure_selected_proton(detected: &mut Vec<proton::ProtonInstall>, choice: &ProtonChoice) {

@@ -53,6 +53,7 @@ enum Command {
         size: (u32, u32),
         section: Option<String>,
         demo: Option<String>,
+        step: Option<i32>,
     },
 }
 
@@ -61,6 +62,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     let mut profile = None;
     let mut screenshot_section = None;
     let mut screenshot_demo = None;
+    let mut screenshot_step = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -81,6 +83,18 @@ fn parse(args: &[String]) -> Result<Command, String> {
                         .ok_or("--screenshot-demo needs build, failed or controller")?
                         .clone(),
                 )
+            }
+            "--screenshot-step" => {
+                let value = it
+                    .next()
+                    .ok_or("--screenshot-step needs a number from 1 to 5")?;
+                let step: i32 = value
+                    .parse()
+                    .map_err(|_| "screenshot step must be 1 to 5")?;
+                if !(1..=5).contains(&step) {
+                    return Err("screenshot step must be 1 to 5".into());
+                }
+                screenshot_step = Some(step - 1);
             }
             "--version" => command = Command::Version,
             "--screenshot" => {
@@ -104,6 +118,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
                     size,
                     section: screenshot_section.clone(),
                     demo: screenshot_demo.clone(),
+                    step: screenshot_step,
                 };
             }
             "--help" | "-h" => command = Command::Help,
@@ -112,9 +127,16 @@ fn parse(args: &[String]) -> Result<Command, String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
-    if let Command::Screenshot { section, demo, .. } = &mut command {
+    if let Command::Screenshot {
+        section,
+        demo,
+        step,
+        ..
+    } = &mut command
+    {
         *section = screenshot_section;
         *demo = screenshot_demo;
+        *step = screenshot_step;
     }
     if let Command::Play { profile: p } = &mut command {
         *p = profile;
@@ -124,7 +146,7 @@ fn parse(args: &[String]) -> Result<Command, String> {
     Ok(command)
 }
 
-const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-section <name>] [--screenshot-demo build|failed|update|controller]] [--software-renderer] [--version]";
+const USAGE: &str = "usage: xmem-launcher [--play [--profile <id>]] [--self-check] [--rollback] [--screenshot <page> <file.png> [WIDTHxHEIGHT] [--screenshot-step 1..5] [--screenshot-section <name>] [--screenshot-demo build|failed|update|controller]] [--software-renderer] [--version]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -146,12 +168,14 @@ fn main() -> ExitCode {
             size,
             section,
             demo,
+            step,
         } => app::screenshot(
             &page,
             std::path::Path::new(&out),
             size,
             section.as_deref(),
             demo.as_deref(),
+            step,
         ),
         Command::Version => {
             println!("xmem-launcher {}", env!("CARGO_PKG_VERSION"));
@@ -204,6 +228,7 @@ mod tests {
                 size: (800, 600),
                 section: None,
                 demo: None,
+                step: None,
             })
         );
         assert_eq!(
@@ -219,7 +244,8 @@ mod tests {
                 out: "/t/s.png".into(),
                 size: (1280, 800),
                 section: Some("Storage".into()),
-                demo: None
+                demo: None,
+                step: None
             })
         );
         assert_eq!(
@@ -235,9 +261,38 @@ mod tests {
                 out: "/t/l.png".into(),
                 size: (1280, 800),
                 section: None,
-                demo: Some("failed".into())
+                demo: Some("failed".into()),
+                step: None
             })
         );
         assert!(parse(&args(&["--screenshot", "home"])).is_err());
+        assert_eq!(
+            parse(&args(&[
+                "--screenshot",
+                "setup",
+                "/t/setup.png",
+                "1024x700",
+                "--screenshot-step",
+                "3"
+            ])),
+            Ok(Command::Screenshot {
+                page: "setup".into(),
+                out: "/t/setup.png".into(),
+                size: (1024, 700),
+                section: None,
+                demo: None,
+                step: Some(2),
+            })
+        );
+        assert!(
+            parse(&args(&[
+                "--screenshot",
+                "setup",
+                "/t/s.png",
+                "--screenshot-step",
+                "0"
+            ]))
+            .is_err()
+        );
     }
 }

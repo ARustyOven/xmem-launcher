@@ -179,6 +179,7 @@ pub fn screenshot(
     size: (u32, u32),
     section: Option<&str>,
     demo: Option<&str>,
+    step: Option<i32>,
 ) -> Result<()> {
     use slint::Rgb8Pixel;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -251,6 +252,15 @@ pub fn screenshot(
     let window = AppWindow::new().context("make the launcher window")?;
     let _ctx = build(&window, paths.clone(), prefs)?;
     window.global::<Shell>().set_page(page);
+    if let Some(step) = step {
+        anyhow::ensure!(page == Page::Setup, "--screenshot-step is only for setup");
+        let setup = window.global::<launcher_ui::SetupView>();
+        setup.set_step(step);
+        if step == 0 {
+            // The screenshot renderer clears APPIMAGE, so expose this page's AppImage choices explicitly.
+            setup.set_install_choice_visible(true);
+        }
+    }
     if let Some(section) = section {
         anyhow::ensure!(
             page == Page::Settings,

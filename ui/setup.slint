@@ -1,5 +1,6 @@
 // First-run setup wizard. Keep SetupView and SetupPage: main.slint exports both.
-import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable } from "widgets.slint";
+import { Ink, Locale, Action, ActionKind, Heading, Body, Pressable, RadioRow, Card, Mono, Icon } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 
 export global SetupView {
     in-out property <int> step: 1;
@@ -7,6 +8,7 @@ export global SetupView {
     in-out property <bool> exe-found;
     in-out property <bool> shaders-found;
     in-out property <[string]> proton-options;
+    in-out property <[string]> proton-warnings;
     in-out property <int> proton-choice: 0;
     in-out property <bool> proton-usable;
     in-out property <bool> proton-downloading;
@@ -37,11 +39,12 @@ export global SetupView {
 
 component StepRow inherits Pressable {
     in property <string> label;
+    in property <string> detail;
     in property <int> number;
     in property <bool> active;
     in property <bool> complete;
     enabled: false;
-    height: 48px;
+    height: root.detail == "" ? 48px : 64px;
     Rectangle {
         background: root.active ? Ink.raised : transparent;
         border-radius: 8px;
@@ -66,33 +69,11 @@ component StepRow inherits Pressable {
                 vertical-alignment: center;
             }
         }
-        Text {
-            text: root.label;
-            color: root.active ? Ink.text : Ink.muted;
-            font-size: 15px;
-            font-weight: root.active ? 600 : 400;
-            vertical-alignment: center;
-        }
-    }
-}
-
-component WizardButton inherits Pressable {
-    in property <string> label;
-    in property <bool> selected;
-    height: 48px;
-    accessible-role: button;
-    accessible-label: label;
-    Rectangle {
-        background: root.selected ? Ink.selected : root.hovered ? Ink.raised : Ink.well;
-        border-width: root.selected ? 2px : 1px;
-        border-color: root.selected ? Ink.accent : Ink.line;
-        border-radius: 6px;
-        Text {
-            text: root.label;
-            color: Ink.text;
-            font-size: 14px;
-            vertical-alignment: center;
-            horizontal-alignment: center;
+        VerticalLayout {
+            spacing: 3px;
+            alignment: center;
+            Text { text: root.label; color: root.active ? Ink.text : Ink.muted; font-size: 15px; font-weight: root.active ? 600 : 400; vertical-alignment: center; }
+            if root.detail != "": Text { text: Locale.t(root.detail); color: Ink.muted; font-size: 12px; wrap: word-wrap; }
         }
     }
 }
@@ -102,7 +83,7 @@ export component SetupPage inherits Rectangle {
     HorizontalLayout {
         spacing: 0px;
         Rectangle {
-            width: 260px;
+            width: 300px;
             background: Ink.well;
             Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Ink.line; }
             VerticalLayout {
@@ -110,7 +91,7 @@ export component SetupPage inherits Rectangle {
                 padding-left: 24px;
                 padding-right: 24px;
                 spacing: 6px;
-                StepRow { number: 1; label: Locale.t("Install or portable"); active: SetupView.step == 0; complete: SetupView.step > 0; }
+                StepRow { number: 1; label: Locale.t("Install or portable"); detail: SetupView.install-choice-visible ? "" : (Locale.language == "es" ? "No hace falta (no es un AppImage)" : Locale.language == "pt-BR" ? "Não é necessário (não é um AppImage)" : "Not needed (not an AppImage)"); active: SetupView.step == 0; complete: SetupView.step > 0; }
                 StepRow { number: 2; label: Locale.t("Game files"); active: SetupView.step == 1; complete: SetupView.step > 1; }
                 StepRow { number: 3; label: Locale.t("Proton"); active: SetupView.step == 2; complete: SetupView.step > 2; }
                 StepRow { number: 4; label: Locale.t("Build tools"); active: SetupView.step == 3; complete: SetupView.step > 3; }
@@ -121,13 +102,14 @@ export component SetupPage inherits Rectangle {
 
         Rectangle {
             background: Ink.page;
-            VerticalLayout {
-                x: 0px; y: 0px; width: parent.width; height: parent.height;
-                padding-left: parent.width > 840px ? (parent.width - 720px) / 2 : 28px;
-                padding-right: parent.width > 840px ? (parent.width - 720px) / 2 : 28px;
+            ScrollView {
+              VerticalLayout {
+                width: parent.width;
+                padding-left: parent.width > 840px ? 64px : 44px;
+                padding-right: parent.width > 840px ? parent.width - 784px : 44px;
                 padding-top: 32px;
                 padding-bottom: 24px;
-                spacing: 14px;
+                spacing: 20px;
                 HorizontalLayout {
                     spacing: 0px;
                     VerticalLayout {
@@ -156,7 +138,7 @@ export component SetupPage inherits Rectangle {
                                 : SetupView.step == 2 ? Locale.t("Choose GE-Proton for the best compatibility. Older or non-GE versions may not include required fixes.")
                                 : SetupView.step == 3 ? Locale.t("The first build needs these tools on your Arch-family system.")
                                 : Locale.t("Build the emulator and its graphics components from the selected upstream source.");
-                            font-size: 16px;
+                            font-size: 15px;
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -180,7 +162,7 @@ export component SetupPage inherits Rectangle {
                         Rectangle {
                             horizontal-stretch: 1;
                             min-width: 180px;
-                            height: 48px;
+                            height: 44px;
                             background: Ink.well;
                             border-width: 1px;
                             border-color: Ink.line;
@@ -197,7 +179,7 @@ export component SetupPage inherits Rectangle {
                                 selection-background-color: Ink.selected;
                             }
                         }
-                        Action { label: Locale.t("Choose folder…"); kind: ActionKind.secondary; activate => { SetupView.choose-game-folder(); } }
+                        Action { label: Locale.t("Choose folder…"); kind: ActionKind.secondary; target-height: 44px; activate => { SetupView.choose-game-folder(); } }
                     }
                     Rectangle {
                         height: 104px;
@@ -212,7 +194,7 @@ export component SetupPage inherits Rectangle {
                                 padding: 10px;
                                 spacing: 14px;
                                 Text { text: SetupView.exe-found ? "✓" : "○"; color: SetupView.exe-found ? Ink.ok : Ink.warn; font-size: 18px; }
-                                Text { text: Locale.t("game_scarlett_master.exe"); color: Ink.text; font-size: 14px; font-family: "monospace"; vertical-alignment: center; }
+                                Mono { text: Locale.t("game_scarlett_master.exe"); font-size: 14px; vertical-alignment: center; }
                                 Text { text: SetupView.exe-found ? Locale.t("found") : Locale.t("missing"); color: SetupView.exe-found ? Ink.ok : Ink.warn-text; font-size: 14px; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                             }
@@ -221,7 +203,7 @@ export component SetupPage inherits Rectangle {
                                 padding: 10px;
                                 spacing: 14px;
                                 Text { text: SetupView.shaders-found ? "✓" : "○"; color: SetupView.shaders-found ? Ink.ok : Ink.warn; font-size: 18px; }
-                                Text { text: Locale.t("shaders.rpf"); color: Ink.text; font-size: 14px; font-family: "monospace"; vertical-alignment: center; }
+                                Mono { text: Locale.t("shaders.rpf"); font-size: 14px; vertical-alignment: center; }
                                 Text { text: SetupView.shaders-found ? Locale.t("found") : Locale.t("missing"); color: SetupView.shaders-found ? Ink.ok : Ink.warn-text; font-size: 14px; vertical-alignment: center; }
                                 Rectangle { horizontal-stretch: 1; }
                             }
@@ -237,11 +219,16 @@ export component SetupPage inherits Rectangle {
 
                 if SetupView.step == 2: VerticalLayout {
                     spacing: 8px;
-                    for option[index] in SetupView.proton-options: WizardButton {
-                        label: option;
-                        selected: SetupView.proton-choice == index;
-                        activate => { SetupView.select-proton(index); }
-                    }
+                    Card { VerticalLayout {
+                        for option[index] in SetupView.proton-options: RadioRow {
+                            width: parent.width;
+                            checked: SetupView.proton-choice == index;
+                            title: option;
+                            detail: index == 0 || SetupView.proton-warnings[index] != "" ? "" : Locale.t("Choose a Proton for this profile.");
+                            warn-detail: SetupView.proton-warnings[index];
+                            selected => { SetupView.select-proton(index); }
+                        }
+                    } }
                     Action {
                         label: SetupView.proton-downloading ? Locale.t("Downloading…") : Locale.t("Download latest GE-Proton");
                         kind: ActionKind.secondary;
@@ -260,11 +247,31 @@ export component SetupPage inherits Rectangle {
 
                 if SetupView.step == 3: VerticalLayout {
                     spacing: 12px;
-                    if SetupView.missing-tools.length == 0: Body { text: Locale.t("All required tools are available."); }
+                    if SetupView.missing-tools.length == 0: Card {
+                        height: 80px;
+                        HorizontalLayout {
+                            padding: 18px; spacing: 14px; alignment: center;
+                            Icon { name: "check"; colour: Ink.ok; }
+                            Text { text: Locale.t("All required tools are available."); color: Ink.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                        }
+                    }
                     if SetupView.missing-tools.length > 0: VerticalLayout {
                         spacing: 6px;
                         Text { text: Locale.t("Missing tools"); color: Ink.text; font-size: 15px; font-weight: 600; }
-                        for tool in SetupView.missing-tools: Text { text: tool; color: Ink.warn-text; font-size: 14px; }
+                        Card { VerticalLayout {
+                            padding: 8px; spacing: 0px;
+                            for tool[index] in SetupView.missing-tools: VerticalLayout {
+                                vertical-stretch: 0;
+                                spacing: 0px;
+                                HorizontalLayout {
+                                    height: 48px; padding-left: 14px; padding-right: 14px; spacing: 12px;
+                                    Text { text: "○"; color: Ink.warn; font-size: 18px; vertical-alignment: center; }
+                                    Mono { text: tool; font-size: 13px; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                if index + 1 < SetupView.missing-tools.length: Rectangle { height: 1px; background: Ink.line; }
+                            }
+                        } }
                         Text { text: Locale.t("Install them with this command:"); color: Ink.muted; font-size: 14px; }
                         Rectangle {
                             height: 48px;
@@ -272,22 +279,23 @@ export component SetupPage inherits Rectangle {
                             border-color: Ink.line;
                             border-width: 1px;
                             border-radius: 6px;
-                            TextInput { text: SetupView.yay-line; read-only: true; color: Ink.text; font-size: 14px; }
+                            TextInput { x: 14px; width: parent.width - 28px; height: parent.height; text: SetupView.yay-line; read-only: true; color: Ink.text; font-size: 13px; font-family: "DejaVu Sans Mono"; vertical-alignment: center; selection-background-color: Ink.selected; }
                         }
                         Action { label: Locale.t("Check again"); kind: ActionKind.secondary; activate => { SetupView.check-tools(); } }
                     }
                 }
 
                 if SetupView.step == 4: VerticalLayout {
-                    spacing: 12px;
-                    Text { text: Locale.t("Game folder"); color: Ink.muted; font-size: 13px; }
-                    Text { text: SetupView.game-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
-                    Text { text: Locale.t("Proton"); color: Ink.muted; font-size: 13px; }
-                    Text { text: SetupView.proton-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
-                    Text { text: Locale.t("Upstream source"); color: Ink.muted; font-size: 13px; }
-                    Text { text: SetupView.source-summary; color: Ink.text; font-size: 15px; wrap: word-wrap; }
-                    Rectangle { vertical-stretch: 1; }
-                    Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; enabled: !SetupView.busy; activate => { SetupView.build(); } }
+                    spacing: 16px;
+                    Card { VerticalLayout {
+                        padding: 8px; spacing: 0px;
+                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Game folder"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Mono { text: SetupView.game-summary; font-size: 13px; } }
+                        Rectangle { height: 1px; background: Ink.line; }
+                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Proton"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Text { text: SetupView.proton-summary; color: Ink.text; font-size: 14px; } }
+                        Rectangle { height: 1px; background: Ink.line; }
+                        HorizontalLayout { padding: 14px; spacing: 14px; Text { text: Locale.t("Upstream source"); color: Ink.muted; font-size: 14px; } Rectangle { horizontal-stretch: 1; } Text { text: SetupView.source-summary; color: Ink.text; font-size: 14px; } }
+                    } }
+                    Action { label: SetupView.busy ? Locale.t("Building…") : Locale.t("Build"); kind: ActionKind.play; target-height: 64px; enabled: !SetupView.busy; activate => { SetupView.build(); } }
                 }
 
                 if SetupView.notice != "": Text { text: SetupView.notice; color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
@@ -306,6 +314,7 @@ export component SetupPage inherits Rectangle {
                         activate => { SetupView.continue(); }
                     }
                 }
+            }
             }
         }
     }
