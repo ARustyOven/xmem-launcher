@@ -269,15 +269,46 @@ export component RadioRow inherits Pressable {
     in property <string> pill;
     callback selected();
     min-height: 52px;
-    HorizontalLayout {
-        padding: 15px; spacing: 12px; alignment: center;
-        Rectangle { width: 18px; height: 18px; border-radius: 9px; border-width: 2px; border-color: root.checked ? Ink.accent : Ink.line;
-            if root.checked: Rectangle { x: 4px; y: 4px; width: 10px; height: 10px; border-radius: 5px; background: Ink.accent; }
-        }
-        VerticalLayout { spacing: 3px;
-            HorizontalLayout { spacing: 6px; Text { text: Locale.t(root.title); color: Ink.text; font-size: 15px; font-weight: 600; } if root.pill != "": Pill { label: root.pill; variant: PillVariant.ok; } }
-            Text { text: Locale.t(root.detail); color: root.warn-detail == "" ? Ink.muted : Ink.warn-text; font-size: 14px; wrap: word-wrap; }
-            if root.warn-detail != "": Text { text: Locale.t(root.warn-detail); color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-label: Locale.t(root.title);
+    // A full-width row: radio at the left on the title's line, text left-aligned and stretching, the checked row
+    // filled with `selected` (Proton.dc.html).
+    Rectangle {
+        background: root.checked ? Ink.selected : (root.hovered ? Ink.raised.brighter(6%) : transparent);
+        border-width: (Ink.focus-visible && root.has-focus) ? 2px : 0px;
+        border-color: Ink.focus;
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    border-width: 2px;
+                    border-color: root.checked ? Ink.accent : Ink.line;
+                    if root.checked: Rectangle { x: 4px; y: 4px; width: 10px; height: 10px; border-radius: 5px; background: Ink.accent; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Text { text: Locale.t(root.title); color: Ink.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                    if root.pill != "": Pill { label: root.pill; variant: PillVariant.ok; }
+                }
+                if root.detail != "": Text { text: Locale.t(root.detail); color: Ink.muted; font-size: 14px; wrap: word-wrap; }
+                if root.warn-detail != "": Text { text: Locale.t(root.warn-detail); color: Ink.warn-text; font-size: 14px; wrap: word-wrap; }
+            }
         }
     }
     activate => { root.selected(); }
