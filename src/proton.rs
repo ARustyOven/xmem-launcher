@@ -352,7 +352,7 @@ fn download_resumable(
     cancel: &CancelToken,
 ) -> Result<()> {
     let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(60))
+        .timeout(std::time::Duration::from_secs(300))
         .build();
     let mut done = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     if total_hint > 0 && done == total_hint {
