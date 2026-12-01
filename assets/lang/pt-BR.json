@@ -394,5 +394,7 @@
   " · pinned {pin}": " · fixado {pin}",
   "{repo} · {branch}{pin}": "{repo} · {branch}{pin}",
   "Choose a Proton folder": "Escolha uma pasta do Proton",
-  "{name} copy": "cópia de {name}"
+  "{name} copy": "cópia de {name}",
+  "Nothing is running.": "Nada está em execução.",
+  "The previous build is still available.": "A compilação anterior continua disponível."
 }

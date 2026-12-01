@@ -279,17 +279,19 @@ fn read_feed(ctx: Rc<AppContext>, window: slint::Weak<AppWindow>) {
 }
 fn repository_label(url: &str) -> String {
     let trimmed = url.trim_end_matches('/').trim_end_matches(".git");
-    if let Some((host, path)) = trimmed.split_once("://") {
-        let _ = host;
-        return path.split('/').skip(1).collect::<Vec<_>>().join("/");
-    }
-    if let Some((_, path)) = trimmed.split_once(':')
-        && !path.starts_with('/')
-    {
-        return path.to_owned();
-    }
-    trimmed
-        .rsplit('/')
+    let path = if let Some((_, path)) = trimmed.split_once("://") {
+        path.split_once('/').map(|(_, path)| path).unwrap_or(path)
+    } else if let Some((_, path)) = trimmed.split_once(':') {
+        if !path.starts_with('/') {
+            path
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    path.rsplit('/')
+        .filter(|part| !part.is_empty())
         .take(2)
         .collect::<Vec<_>>()
         .into_iter()
@@ -619,5 +621,27 @@ mod path_tests {
         assert!(long.starts_with("~/Games/very/deep/"));
         assert!(long.contains('…'));
         assert!(long.ends_with("/path/to/file"));
+    }
+}
+
+#[cfg(test)]
+mod repository_label_tests {
+    use super::repository_label;
+
+    #[test]
+    fn repository_labels_hide_hosts_and_trim_git_suffixes() {
+        assert_eq!(
+            repository_label("https://github.com/lobomfz/VIctory-xmem.git"),
+            "lobomfz/VIctory-xmem"
+        );
+        assert_eq!(
+            repository_label("git@github.com:lobomfz/VIctory-xmem.git"),
+            "lobomfz/VIctory-xmem"
+        );
+        assert_eq!(
+            repository_label("https://gitlab.example/group/subgroup/project.git"),
+            "subgroup/project"
+        );
+        assert_eq!(repository_label("/home/player/src/project"), "src/project");
     }
 }

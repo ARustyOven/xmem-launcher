@@ -195,16 +195,25 @@ impl ProgressModel {
                     Outcome::Failed { message, tail } => {
                         self.failed = true;
                         self.error = message.clone();
-                        self.title = if self
+                        let mesa_failed = self
                             .steps
                             .iter()
-                            .any(|s| s.step == Step::Mesa && s.state == 1)
-                        {
+                            .any(|s| s.step == Step::Mesa && s.state == 1);
+                        self.title = if mesa_failed {
                             "Mesa could not be built".into()
                         } else {
                             "Build failed".into()
                         };
-                        self.subline = message.clone();
+                        if mesa_failed {
+                            self.subline = "The previous build is still available.".into();
+                            if message
+                                == "Mesa could not be built. The previous build is still available."
+                            {
+                                self.error.clear();
+                            }
+                        } else {
+                            self.subline.clear();
+                        }
                         if let Some(active) = self.steps.iter_mut().find(|s| s.state == 1) {
                             active.state = 3;
                         }
@@ -317,13 +326,6 @@ fn demo_model(demo: &str) -> anyhow::Result<ProgressModel> {
         });
     }
     if demo == "failed" {
-        let ninja = include_str!("../../tests/fixtures/mesa-ninja.txt");
-        for line in ninja.lines() {
-            model.apply(&Event::Line {
-                job,
-                text: line.to_owned(),
-            });
-        }
         model.apply(&Event::Finished {
             job,
             outcome: Outcome::Failed {
@@ -332,13 +334,12 @@ fn demo_model(demo: &str) -> anyhow::Result<ProgressModel> {
             },
         });
     } else {
-        let ninja = include_str!("../../tests/fixtures/mesa-ninja.txt");
-        for line in ninja.lines() {
-            model.apply(&Event::Line {
-                job,
-                text: line.to_owned(),
-            });
-        }
+        model.apply(&Event::Line {
+            job,
+            text:
+                "[812/1204] Compiling C object src/amd/vulkan/libvulkan_radeon.so.p/radv_device.c.o"
+                    .into(),
+        });
         model.apply(&Event::Progress {
             job,
             done: 812,
@@ -358,7 +359,8 @@ mod demo_tests {
         assert!(running.running);
         assert!(!running.failed);
         assert!(running.output().contains("building mesa"));
-        assert!(running.output().contains("[1/3]"));
+        assert!(running.output().contains("[812/1204]"));
+        assert_eq!(running.output().matches("[812/1204]").count(), 1);
         assert!(running.progress > 0.0);
 
         let failed = demo_model("failed").unwrap();
@@ -368,6 +370,9 @@ mod demo_tests {
         assert!(failed.output().contains("FAILED:"));
         assert_eq!(failed.output().matches("FAILED:").count(), 1);
         assert!(failed.output().contains("ninja: build stopped"));
+        assert!(!failed.output().contains("[1/3]"));
+        assert_eq!(failed.subline, "The previous build is still available.");
+        assert!(failed.error.is_empty());
     }
 }
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
