@@ -95,6 +95,8 @@ pub struct ScriptCall {
     pub log: PathBuf,
     /// Steps announced up front, for the progress page (the parser moves through them).
     pub steps: Vec<Step>,
+    /// Holds the script's process group while it runs (play: a game the launcher left running is seen again).
+    pub pid_file: Option<PathBuf>,
 }
 
 /// Runs one script to the end. Outcome::Failed carries a message from what the parser recognised (missing tools,
@@ -184,6 +186,7 @@ pub fn build(
             cwd: paths.source(),
             log: log.clone(),
             steps: vec![step],
+            pid_file: None,
         };
         let outcome = run_script(&call, job, sink, cancel)?;
         if outcome != Outcome::Done {

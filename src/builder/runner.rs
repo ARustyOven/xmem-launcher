@@ -5,11 +5,10 @@
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -51,14 +50,18 @@ pub fn run_script(
         .append(true)
         .open(&call.log)
         .with_context(|| format!("open log {}", call.log.display()))?;
+    // The script writes straight into the log and the launcher reads it back. With pipes, a process that detaches
+    // and keeps them open (wineserver keeps stderr) held the job after the game had ended, and a launcher that
+    // closes when the game starts would break the game's output.
+    let mut reader = LogReader::new(&call.log)?;
     let mut command = Command::new(&call.program);
     command
         .args(&call.args)
         .current_dir(&call.cwd)
         .envs(call.env.iter().cloned())
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(log.try_clone().context("share the log with the script")?)
+        .stderr(log);
     // SAFETY: setsid only affects the child between fork and exec; it does not access Rust-managed state.
     unsafe {
         command.pre_exec(|| {
@@ -71,15 +74,11 @@ pub fn run_script(
     let mut child = crate::fsx::spawn_retrying(&mut command)
         .with_context(|| format!("start {}", call.program.display()))?;
     let pid = child.id() as i32;
+    if let Some(pid_file) = &call.pid_file {
+        let _ = fs::write(pid_file, pid.to_string());
+    }
     let mut group_guard = ProcessGroupGuard { pid, active: true };
-    let stdout = child.stdout.take().context("capture script stdout")?;
-    let stderr = child.stderr.take().context("capture script stderr")?;
-    let (tx, rx) = mpsc::channel::<String>();
-    let out_tx = tx.clone();
-    let out_thread = thread::spawn(move || read_lines(stdout, out_tx));
-    let err_thread = thread::spawn(move || read_lines(stderr, tx));
 
-    let mut log = log;
     let mut tail = VecDeque::with_capacity(30);
     let mut strongest: Option<parser::Parsed> = None;
     let mut current_step = call.steps.first().copied();
@@ -92,6 +91,32 @@ pub fn run_script(
     let mut cancelled = false;
     let mut exit_status = None;
     let mut group_cleanup: Option<Instant> = None;
+    let handle = |line: String,
+                  tail: &mut VecDeque<String>,
+                  strongest: &mut Option<parser::Parsed>,
+                  current_step: &mut Option<Step>,
+                  dep_offset: &mut u64| {
+        if tail.len() == 30 {
+            tail.pop_front();
+        }
+        tail.push_back(line.clone());
+        sink.send(Event::Line {
+            job,
+            text: line.clone(),
+        });
+        if let Some(parsed) = parser::classify(&line) {
+            if failure_rank(&parsed) > strongest.as_ref().map_or(0, failure_rank) {
+                *strongest = Some(parsed.clone());
+            }
+            match parsed {
+                // Announce a step once: the dependency log's offset restarts only on a new step.
+                parser::Parsed::StepStarted(step) if *current_step == Some(step) => {
+                    sink.send(Event::Step { job, step })
+                }
+                other => dispatch_parsed(other, job, sink, current_step, dep_offset, &call.cwd),
+            }
+        }
+    };
 
     loop {
         if cancel.is_cancelled() && cancelling.is_none() {
@@ -116,43 +141,14 @@ pub fn run_script(
             signal_group(pid, libc::SIGKILL);
         }
 
-        while let Ok(line) = rx.try_recv() {
-            write_log_line(&mut log, &line)?;
-            if tail.len() == 30 {
-                tail.pop_front();
-            }
-            tail.push_back(line.clone());
-            sink.send(Event::Line {
-                job,
-                text: line.clone(),
-            });
-            if let Some(parsed) = parser::classify(&line) {
-                match &parsed {
-                    parser::Parsed::StepStarted(step) => {
-                        if current_step != Some(*step) {
-                            current_step = Some(*step);
-                            dep_offset = current_step
-                                .and_then(Step::dep_log)
-                                .and_then(|name| {
-                                    file_len(&call.cwd.join("deps").join(format!("{name}.log")))
-                                })
-                                .unwrap_or(0);
-                        }
-                        sink.send(Event::Step { job, step: *step });
-                    }
-                    parser::Parsed::Progress { done, total } => {
-                        sink.send(Event::Progress {
-                            job,
-                            done: *done,
-                            total: *total,
-                        });
-                    }
-                    _ => {}
-                }
-                if failure_rank(&parsed) > strongest.as_ref().map_or(0, failure_rank) {
-                    strongest = Some(parsed);
-                }
-            }
+        for line in reader.read_lines()? {
+            handle(
+                line,
+                &mut tail,
+                &mut strongest,
+                &mut current_step,
+                &mut dep_offset,
+            );
         }
         if last_dep_poll.elapsed() >= DEP_POLL {
             last_dep_poll = Instant::now();
@@ -161,48 +157,31 @@ pub fn run_script(
                 dep_offset = tail_dep_log(&path, dep_offset, job, sink)?;
             }
         }
+        // Processes that left the group (a detached wineserver) are not waited for.
         let cleanup_expired =
             group_cleanup.is_some_and(|at| at.elapsed() >= Duration::from_secs(1));
-        if exit_status.is_some()
-            && (!process_group_exists(pid)
-                || (cleanup_expired && out_thread.is_finished() && err_thread.is_finished()))
-        {
+        if exit_status.is_some() && (!process_group_exists(pid) || cleanup_expired) {
             break;
         }
         thread::sleep(POLL);
     }
-    // All members of the group are gone; this also releases pipes inherited by descendants.
     if let Some(name) = current_step.and_then(Step::dep_log) {
         let path = call.cwd.join("deps").join(format!("{name}.log"));
         dep_offset = tail_dep_log(&path, dep_offset, job, sink)?;
     }
-    let _ = out_thread.join();
-    let _ = err_thread.join();
-    while let Ok(line) = rx.try_recv() {
-        write_log_line(&mut log, &line)?;
-        if tail.len() == 30 {
-            tail.pop_front();
-        }
-        tail.push_back(line.clone());
-        sink.send(Event::Line {
-            job,
-            text: line.clone(),
-        });
-        if let Some(parsed) = parser::classify(&line) {
-            if failure_rank(&parsed) > strongest.as_ref().map_or(0, failure_rank) {
-                strongest = Some(parsed.clone());
-            }
-            dispatch_parsed(
-                parsed,
-                job,
-                sink,
-                &mut current_step,
-                &mut dep_offset,
-                &call.cwd,
-            );
-        }
+    for line in reader.read_lines()?.into_iter().chain(reader.rest()) {
+        handle(
+            line,
+            &mut tail,
+            &mut strongest,
+            &mut current_step,
+            &mut dep_offset,
+        );
     }
     group_guard.active = false;
+    if let Some(pid_file) = &call.pid_file {
+        let _ = fs::remove_file(pid_file);
+    }
     if cancelled {
         return Ok(Outcome::Cancelled);
     }
@@ -217,31 +196,51 @@ pub fn run_script(
     })
 }
 
-fn read_lines<R: std::io::Read + Send + 'static>(reader: R, tx: mpsc::Sender<String>) {
-    let mut reader = BufReader::new(reader);
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        match reader.read_until(b'\n', &mut bytes) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                if bytes.last() == Some(&b'\n') {
-                    bytes.pop();
-                }
-                if bytes.last() == Some(&b'\r') {
-                    bytes.pop();
-                }
-                let line = String::from_utf8_lossy(&bytes).into_owned();
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
+/// Reads the lines a script appends to its log, from where the log ended when the script started.
+struct LogReader {
+    file: File,
+    partial: Vec<u8>,
+}
+
+impl LogReader {
+    fn new(path: &Path) -> Result<Self> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = File::open(path).with_context(|| format!("read log {}", path.display()))?;
+        file.seek(SeekFrom::End(0))?;
+        Ok(Self {
+            file,
+            partial: Vec::new(),
+        })
+    }
+
+    /// The complete lines written since the last call; a line still being written waits for its end.
+    fn read_lines(&mut self) -> Result<Vec<String>> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        self.file
+            .read_to_end(&mut bytes)
+            .context("read the script's log")?;
+        self.partial.extend_from_slice(&bytes);
+        let mut lines = Vec::new();
+        while let Some(end) = self.partial.iter().position(|&b| b == b'\n') {
+            let mut line: Vec<u8> = self.partial.drain(..=end).collect();
+            line.pop();
+            lines.push(line_text(line));
         }
+        Ok(lines)
+    }
+
+    /// What is left without a final newline, once the script has ended.
+    fn rest(&mut self) -> Option<String> {
+        (!self.partial.is_empty()).then(|| line_text(std::mem::take(&mut self.partial)))
     }
 }
 
-fn write_log_line(log: &mut File, line: &str) -> Result<()> {
-    writeln!(log, "{line}").context("write script log")
+fn line_text(mut bytes: Vec<u8>) -> String {
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn file_len(path: &Path) -> Option<u64> {
@@ -387,6 +386,7 @@ mod tests {
             cwd: cwd.into(),
             log: log.into(),
             steps,
+            pid_file: None,
         }
     }
 
@@ -489,6 +489,37 @@ mod tests {
                 "{outcome:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_daemon_that_keeps_the_output_open_does_not_hold_the_job() {
+        // wineserver detaches into a session of its own and keeps stderr: the game has ended, the job must too.
+        let home = TempHome::new();
+        let cwd = home.dir.path();
+        let script = cwd.join("daemon.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\necho 'game over'\nsetsid sleep 20 >/dev/null &\nexit 0\n",
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let (sink, events) = EventSink::collecting();
+        let call = call(&script, cwd, &cwd.join("log"), vec![], vec![Step::Play]);
+        let started = Instant::now();
+        let outcome = run_script(&call, JobId(9), &sink, &CancelToken::new()).unwrap();
+        assert_eq!(outcome, Outcome::Done);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, Event::Line { text, .. } if text == "game over"))
+        );
     }
 
     #[test]

@@ -632,6 +632,11 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         pref_ctx.prefs.borrow_mut().check_on_start = enabled;
         let _ = pref_ctx.save_prefs();
     });
+    let pref_ctx = ctx.clone();
+    view.on_close_on_play_change(move |enabled| {
+        pref_ctx.prefs.borrow_mut().close_on_play = enabled;
+        let _ = pref_ctx.save_prefs();
+    });
     let steam_ctx = ctx.clone();
     let steam_weak = window.as_weak();
     view.on_toggle_steam(move |id| {
@@ -763,6 +768,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let pinned_sha = prefs.pin.clone().unwrap_or_default();
     view.set_nightly(prefs.channel == Channel::Nightly);
     view.set_check_on_start(prefs.check_on_start);
+    view.set_close_on_play(prefs.close_on_play);
     view.set_language(prefs.language.clone().unwrap_or_default().into());
     drop(prefs);
     view.set_saved_repository(view.get_repository());

@@ -48,6 +48,11 @@ impl Paths {
     pub fn logs(&self) -> PathBuf {
         self.launcher().join("logs")
     }
+    /// The process group of a Play that may still run after the launcher closed.
+    pub fn game_pid_file(&self) -> PathBuf {
+        self.launcher().join("game.pid")
+    }
+
     pub fn lock_file(&self) -> PathBuf {
         self.launcher().join("launcher.lock")
     }

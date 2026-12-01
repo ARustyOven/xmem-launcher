@@ -130,6 +130,7 @@ pub fn build_job(
     options: BuildOptions,
 ) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
     move |job, sink, cancel| {
+        refuse_while_the_game_runs(&paths)?;
         sink.send(Event::Step {
             job,
             step: Step::Source,
@@ -156,6 +157,14 @@ pub fn build_job(
 }
 
 /// Play or Prepare shaders for a profile on the current build.
+/// A game started by an earlier launcher (closed when the game started) still uses the build and the profile.
+fn refuse_while_the_game_runs(paths: &Paths) -> Result<()> {
+    if play::game_running(paths).is_some() {
+        bail!("The game is still running. Close it first.");
+    }
+    Ok(())
+}
+
 pub fn run_job(
     paths: Paths,
     catalog: Catalog,
@@ -163,6 +172,7 @@ pub fn run_job(
     mode: RunMode,
 ) -> impl FnOnce(JobId, &EventSink, &CancelToken) -> Result<Outcome> + Send + 'static {
     move |job, sink, cancel| {
+        refuse_while_the_game_runs(&paths)?;
         if builder::BuildRecord::load(&paths)?.is_none() {
             bail!("Nothing is built yet. Build first.");
         }

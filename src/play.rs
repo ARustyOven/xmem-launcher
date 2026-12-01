@@ -1,8 +1,9 @@
 //! Shader preparation and play through upstream's run.sh (tasks 2B and 3C).
 //!
 //! `run.sh play` first runs `victory warm`, which prepares every pipeline the first time (several minutes, ~6 GiB,
-//! resumable: an interrupted Play goes on where it stopped), then starts the game in a `systemd-run --user --scope` unit; Stop sends SIGTERM to the process
-//! group, then runs the Proton's `wineserver -k` with the profile's prefix.
+//! resumable: an interrupted Play goes on where it stopped), then starts the game in a `systemd-run --user --scope`
+//! unit; Stop sends SIGTERM to the process group. The game writes into the log itself, so it keeps running when the
+//! launcher closes once the game has started; `launcher/game.pid` holds its process group until it ends.
 use anyhow::Result;
 
 use crate::builder::{ScriptCall, Step, run_script};
@@ -51,8 +52,42 @@ pub fn run(
             RunMode::Shaders => vec![Step::Shaders],
             RunMode::Play => vec![Step::Shaders, Step::Play],
         },
+        pid_file: Some(paths.game_pid_file()),
     };
     run_script(&call, job, sink, cancel)
+}
+
+/// The process group of a Play still running, perhaps started by a launcher that has since closed.
+pub fn game_running(paths: &Paths) -> Option<i32> {
+    let pid: i32 = std::fs::read_to_string(paths.game_pid_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    // The group leader called setsid, so a live member of that session is still the game (not a reused pid).
+    let alive = pid > 1
+        && std::fs::read_dir("/proc").ok()?.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.bytes().all(|b| b.is_ascii_digit()))
+                && std::fs::read_to_string(entry.path().join("stat"))
+                    .ok()
+                    .and_then(|stat| session_of(&stat))
+                    == Some(pid)
+        });
+    if alive {
+        Some(pid)
+    } else {
+        let _ = std::fs::remove_file(paths.game_pid_file());
+        None
+    }
+}
+
+/// The session id in a `/proc/<pid>/stat` line (field 6; the name in field 2 may hold spaces and parentheses).
+fn session_of(stat: &str) -> Option<i32> {
+    let (_, after_name) = stat.rsplit_once(") ")?;
+    after_name.split_whitespace().nth(3)?.parse().ok()
 }
 
 /// `--play`: either hand off to the normal launcher when setup is incomplete, or run play headlessly.
@@ -131,6 +166,39 @@ fn headless_decision(built: bool, has_game_files: bool) -> HeadlessDecision {
 #[cfg(test)]
 mod headless_tests {
     use super::*;
+
+    #[test]
+    fn session_is_read_past_a_name_with_spaces() {
+        assert_eq!(
+            session_of("4242 (wine (x) 64) S 1 4200 4100 0 -1 4194560"),
+            Some(4100)
+        );
+        assert_eq!(session_of("garbage"), None);
+    }
+
+    #[test]
+    fn a_game_left_running_is_found_and_a_finished_one_forgotten() {
+        let home = crate::testkit::TempHome::new();
+        std::fs::create_dir_all(home.paths.launcher()).unwrap();
+        assert_eq!(game_running(&home.paths), None);
+        let mut command = std::process::Command::new("sleep");
+        command.arg("20");
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().unwrap();
+        let pid = child.id() as i32;
+        std::fs::write(home.paths.game_pid_file(), pid.to_string()).unwrap();
+        assert_eq!(game_running(&home.paths), Some(pid));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(game_running(&home.paths), None);
+        assert!(!home.paths.game_pid_file().exists());
+    }
 
     #[test]
     fn play_headless_decision_requires_build_and_game_files() {

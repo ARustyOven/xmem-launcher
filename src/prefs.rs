@@ -55,6 +55,8 @@ pub struct Prefs {
     pub msvc_license_accepted: bool,
     /// Download AMD's FSR 4 files with every build (`setup.sh fsr4`), so turning FSR 4 on later needs no rebuild.
     pub include_fsr4: bool,
+    /// Close the launcher once Play has prepared the shaders and the game starts. Off keeps it open with Stop.
+    pub close_on_play: bool,
 }
 
 impl Default for Prefs {
@@ -70,6 +72,7 @@ impl Default for Prefs {
             set_up: false,
             msvc_license_accepted: false,
             include_fsr4: false,
+            close_on_play: true,
         }
     }
 }
@@ -114,6 +117,7 @@ mod tests {
         assert_eq!(p.channel, Channel::Nightly);
         assert_eq!(p.upstream, Upstream::default());
         assert!(p.check_on_start);
+        assert!(p.close_on_play);
     }
 
     #[test]

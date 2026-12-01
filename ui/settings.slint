@@ -36,6 +36,7 @@ export global SettingsView {
     in-out property <[string]> history: [];
     in-out property <bool> nightly;
     in-out property <bool> check-on-start;
+    in-out property <bool> close-on-play;
     in-out property <[SteamRow]> steam-rows: [];
     in-out property <bool> desktop-available: false;
     in-out property <bool> desktop-installed: false;
@@ -62,7 +63,7 @@ export global SettingsView {
     callback include-fsr4-changed(bool);
     callback channel-change(bool);
     callback language-change(string);
-    callback check-updates(); callback update-launcher(); callback rollback-launcher(); callback toggle-steam(string); callback toggle-desktop(); callback show-changelog(); callback close-changelog(); callback check-on-start-change(bool);
+    callback check-updates(); callback update-launcher(); callback rollback-launcher(); callback toggle-steam(string); callback toggle-desktop(); callback show-changelog(); callback close-changelog(); callback check-on-start-change(bool); callback close-on-play-change(bool);
 }
 
 component NavItem inherits Pressable {
@@ -268,7 +269,7 @@ export component SettingsPage inherits Rectangle {
                 if SettingsView.message != "": Body { text: SettingsView.message; }
             }
             if SettingsView.section == "Updates": SettingsScaffold {
-                horizontal-stretch: 1; vertical-stretch: 1; title: "Updates"; subtitle: "Launcher-wide update and language preferences.";
+                horizontal-stretch: 1; vertical-stretch: 1; title: "Updates"; subtitle: "Launcher updates, language and what happens when the game starts.";
                 Card {
                     horizontal-stretch: 1; vertical-stretch: 0;
                     VerticalLayout {
@@ -277,6 +278,9 @@ export component SettingsPage inherits Rectangle {
                         }
                         CardRow { vertical-stretch: 0; title: "Check for updates on startup"; help: "Check when the launcher opens."; divider: true;
                             Toggle { checked: SettingsView.check-on-start; label: "Check for updates on startup"; toggled(value) => { SettingsView.check-on-start = value; SettingsView.check-on-start-change(value); } }
+                        }
+                        CardRow { vertical-stretch: 0; title: "Close when the game starts"; help: "Once the shaders are ready and the game opens. Turn it off to keep the launcher open with Stop."; divider: true;
+                            Toggle { checked: SettingsView.close-on-play; label: "Close when the game starts"; toggled(value) => { SettingsView.close-on-play = value; SettingsView.close-on-play-change(value); } }
                         }
                         CardRow { vertical-stretch: 0; title: "Language"; help: "Language used throughout the launcher."; divider: true;
                             Select { width: 220px; model: [Locale.t("Automatic"), Locale.t("English"), Locale.t("Español"), Locale.t("Português (Brasil)")]; current-value: SettingsView.language == "en" ? Locale.t("English") : SettingsView.language == "es" ? Locale.t("Español") : SettingsView.language == "pt-BR" ? Locale.t("Português (Brasil)") : Locale.t("Automatic"); selected(value) => { SettingsView.language-change(value == Locale.t("English") ? "en" : value == Locale.t("Español") ? "es" : value == Locale.t("Português (Brasil)") ? "pt-BR" : ""); } }

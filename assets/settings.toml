@@ -89,10 +89,10 @@ key = "VICTORY_SKIP_BINK"
 group = "game"
 kind = "choice"
 choices = ["0", "1", "all"]
-choice_labels = ["Off", "Movies that play once", "All movies"]
+choice_labels = ["Don't skip", "Logos and intro", "Logos, intro and menus"]
 default = "0"
 label = "Skip movies"
-help = "Skip the logos and intro. All movies also skips the looping menu backgrounds, which then stay dark."
+help = "Logos and intro skips the movies that play once. Logos, intro and menus also skips the moving menu backgrounds, which then stay dark."
 source = "README; crates/victory-hle/src/modules/bink.rs"
 
 [[setting]]

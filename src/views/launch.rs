@@ -213,10 +213,11 @@ impl ProgressModel {
                             .steps
                             .iter()
                             .any(|s| s.step == Step::Mesa && s.state == 1);
-                        self.title = if mesa_failed {
-                            "Mesa could not be built".into()
-                        } else {
-                            "Build failed".into()
+                        self.title = match self.kind {
+                            _ if mesa_failed => "Mesa could not be built".into(),
+                            Some(ProgressKind::Play) => "The game stopped with an error".into(),
+                            Some(ProgressKind::Shaders) => "Shaders could not be prepared".into(),
+                            _ => "Build failed".into(),
                         };
                         if mesa_failed {
                             self.subline = "The previous build is still available.".into();
@@ -424,6 +425,13 @@ mod demo_tests {
         assert!(failed.error.is_empty());
     }
 }
+/// Play reached the game (warm's summary) and the player wants the launcher closed then.
+fn closes_launcher(model: &ProgressModel, event: &Event, close_on_play: bool) -> bool {
+    close_on_play
+        && model.kind == Some(ProgressKind::Play)
+        && matches!(event, Event::Step { job, step: Step::Play } if model.job == Some(*job))
+}
+
 pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     let model = Rc::new(std::cell::RefCell::new(ProgressModel::default()));
     render(window, &model.borrow());
@@ -458,6 +466,7 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
     });
     let weak = window.as_weak();
     let current = model.clone();
+    let close_ctx = ctx.clone();
     crate::ui_events::subscribe(move |event| {
         let relevant = match event {
             Event::Started { kind, .. } => {
@@ -478,6 +487,16 @@ pub fn install(window: &AppWindow, ctx: &Rc<AppContext>) {
         };
         current.borrow_mut().apply(event);
         if let Some(w) = weak.upgrade() {
+            if closes_launcher(
+                &current.borrow(),
+                event,
+                close_ctx.prefs.borrow().close_on_play,
+            ) {
+                // The game writes its own log and runs in a process group of its own: it outlives the launcher.
+                let _ = w.hide();
+                let _ = slint::quit_event_loop();
+                return;
+            }
             render(&w, &current.borrow());
             if matching_finished && let Event::Finished { outcome, .. } = event {
                 match outcome {
@@ -545,6 +564,38 @@ mod tests {
         });
         assert_eq!(model.title, "Playing");
         assert_eq!((model.steps[0].state, model.steps[1].state), (2, 1));
+    }
+
+    #[test]
+    fn the_launcher_closes_when_the_game_starts_only_if_asked() {
+        let job = JobId(11);
+        let mut model = ProgressModel::default();
+        let shaders = Event::Step {
+            job,
+            step: Step::Shaders,
+        };
+        let game = Event::Step {
+            job,
+            step: Step::Play,
+        };
+        model.apply(&Event::Started {
+            job,
+            kind: JobKind::Play,
+        });
+        assert!(!closes_launcher(&model, &shaders, true));
+        assert!(closes_launcher(&model, &game, true));
+        assert!(!closes_launcher(&model, &game, false));
+        let other = Event::Step {
+            job: JobId(12),
+            step: Step::Play,
+        };
+        assert!(!closes_launcher(&model, &other, true));
+        let mut build = ProgressModel::default();
+        build.apply(&Event::Started {
+            job,
+            kind: JobKind::Build,
+        });
+        assert!(!closes_launcher(&build, &game, true));
     }
 
     #[test]

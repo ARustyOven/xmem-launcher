@@ -35,9 +35,9 @@
   "Balanced": "Equilibrado",
   "Performance": "Desempenho",
   "Skip movies": "Pular vídeos",
-  "Movies that play once": "Vídeos que são reproduzidos uma vez",
-  "All movies": "Todos os vídeos",
-  "Skip the logos and intro. All movies also skips the looping menu backgrounds, which then stay dark.": "Pular os logotipos e a introdução. Pular todos os vídeos também ignora os fundos animados do menu, que ficarão escuros.",
+  "Logos and intro": "Logos e abertura",
+  "Logos, intro and menus": "Logos, abertura e menus",
+  "Logos and intro skips the movies that play once. Logos, intro and menus also skips the moving menu backgrounds, which then stay dark.": "Logos e abertura pula os vídeos que tocam uma só vez. Logos, abertura e menus também pula os fundos animados dos menus, que ficam escuros.",
   "Move title memory": "Mover a memória do jogo",
   "Let title memory move between system RAM and the card. Off keeps it where it starts.": "Permitir que a memória do jogo se mova entre a RAM do sistema e a placa. Desativado, ela permanece onde começou.",
   "The title's own": "A opção do jogo",
@@ -478,5 +478,12 @@
   "Starting with your active profile.": "Iniciando com o seu perfil ativo.",
   "The first Play prepares every shader: several minutes and about 6 GiB. If you stop, the next Play goes on from there.": "Na primeira vez que você clica em Jogar, todos os shaders são preparados: vários minutos e cerca de 6 GiB. Se parar, a próxima vez continua de onde parou.",
   "The game is running. Stop ends it.": "O jogo está rodando. Parar o encerra.",
-  "Prepared when you first press Play: several minutes and about 6 GiB": "Preparados na primeira vez que você clica em Jogar: vários minutos e cerca de 6 GiB"
+  "Prepared when you first press Play: several minutes and about 6 GiB": "Preparados na primeira vez que você clica em Jogar: vários minutos e cerca de 6 GiB",
+  "Don't skip": "Não pular",
+  "Close when the game starts": "Fechar ao iniciar o jogo",
+  "Once the shaders are ready and the game opens. Turn it off to keep the launcher open with Stop.": "Quando os shaders estão prontos e o jogo abre. Desative para manter o inicializador aberto com Parar.",
+  "Launcher updates, language and what happens when the game starts.": "Atualizações do inicializador, idioma e o que acontece ao iniciar o jogo.",
+  "The game stopped with an error": "O jogo fechou com um erro",
+  "Shaders could not be prepared": "Não foi possível preparar os shaders",
+  "The game is still running. Close it first.": "O jogo ainda está aberto. Feche-o primeiro."
 }
